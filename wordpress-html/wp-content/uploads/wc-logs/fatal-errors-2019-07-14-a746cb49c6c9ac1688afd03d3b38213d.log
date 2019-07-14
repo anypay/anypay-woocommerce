@@ -1,0 +1,15 @@
+2019-07-14T03:25:12+00:00 CRITICAL Uncaught Error: Call to undefined function debug_to_console() in /var/www/html/wp-content/plugins/anypay_woocommerce.php:67
+Stack trace:
+#0 /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-checkout.php(923): WC_Gateway_Anypay->process_payment(34)
+#1 /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-checkout.php(1123): WC_Checkout->process_order_payment(34, 'Anypay')
+#2 /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-ajax.php(462): WC_Checkout->process_checkout()
+#3 /var/www/html/wp-includes/class-wp-hook.php(286): WC_AJAX::checkout('')
+#4 /var/www/html/wp-includes/class-wp-hook.php(310): WP_Hook->apply_filters('', Array)
+#5 /var/www/html/wp-includes/plugin.php(465): WP_Hook->do_action(Array)
+#6 /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-ajax.php(87): do_action('wc_ajax_checkou...')
+#7 /var/www/html/wp-includes/class-wp-hook.php(286): WC_AJAX::do_wc_ajax('')
+#8 /var/www/html/wp-includes/class-wp-hook.php(310): WP_Hook->apply_filters(false, Array)
+#9 in /var/www/html/wp-content/plugins/anypay_woocommerce.php on line 67
+
+2019-07-14T03:25:48+00:00 CRITICAL Object of class Requests_Utility_CaseInsensitiveDictionary could not be converted to string in /var/www/html/wp-content/plugins/anypay_woocommerce.php on line 38
+
