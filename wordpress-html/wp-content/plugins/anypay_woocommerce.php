@@ -21,6 +21,17 @@ function debug_to_console( $data ) {
      $output = "<script>console.log( 'Debug Objects: " . $data . "' );</script>";
     echo $output;
 }
+
+
+
+ function write_log ( $log )  {
+      if ( is_array( $log ) || is_object( $log ) ) {
+         error_log( print_r( $log, true ) );
+      } else {
+         error_log( $log );
+      }
+   }
+
 function init_anypay_gateway_class() {
   class WC_Gateway_Anypay extends WC_Payment_Gateway {
     public function __construct() {
@@ -45,18 +56,25 @@ function init_anypay_gateway_class() {
       $this->access_token   = $this->get_option( 'access_token' );
 
       add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
-      add_action( 'woocommerce_api_callback'. strtolower( get_class($this) ), array( $this, 'callback_handler' ) );
-
+      add_action('woocommerce_api_'.strtolower(get_class($this)), array(&$this, 'handle_callback'));
     }
 
 
-    public function callback_handler() {
-          
-      $order = wc_get_order( $_GET['id'] );
-	  $order->payment_complete();
-	  $order->reduce_order_stock();
 
-      update_option('webhook_debug', $_GET);
+    function handle_callback() {
+          
+      $raw_post = file_get_contents( 'php://input' );
+	  $decoded  = json_decode( $raw_post );
+      write_log( $decoded->external_id );;
+      if($decoded->status === 'paid'){
+
+        $order = wc_get_order( $decoded->external_id  );
+        $order->payment_complete();
+	    $order->reduce_order_stock();
+
+      }
+
+      exit(); 
 
 	}
 
@@ -116,14 +134,15 @@ function init_anypay_gateway_class() {
 
         global $woocommerce;
 
-        $order = wc_get_order($order_id);
+       $order = new WC_Order( $order_id );
        // debug_to_console($this->get_home_url())
         $args = array(
           'body' => array(
-            'amount' =>(float) $order->get_total(),
-            'currency' => 'BCH',
+           /'amount' =>(float) $order->get_total(),
+            'currency' => 'BSV',
             'redirect_url' => $this->get_return_url( $order ),
-             'webhook_url' =>  home_url('/wc-api/callback'),
+             'webhook_url' =>  home_url('/?wc-api=wc_gateway_anypay'),
+             'external_id' => $order->id,
           ),
           'headers' => array(
             'Authorization' => 'Basic ' . base64_encode( $this->access_token . ':')
@@ -134,7 +153,7 @@ function init_anypay_gateway_class() {
         debug_to_console('result body');
         debug_to_console($result['body']);
         // Mark as on-hold (we're awaiting the cheque)t
-        $order->update_status('on-hold', __( 'Awaiting bitcoin payment', 'woocommerce' ));
+        $order->update_status('pending-payment', __( 'Awaiting bitcoin payment', 'woocommerce' ));
         $order->uid = json_decode($result['body']->uid);
         
         // Remove cart
@@ -145,7 +164,6 @@ function init_anypay_gateway_class() {
       return array(
         'result'   => 'success',
         'redirect' => 'https://pos.anypay.global/invoices/' . json_decode($result['body'])->uid
-        //'redirect' => $this->get_return_url( $order )
       );
     }
   
