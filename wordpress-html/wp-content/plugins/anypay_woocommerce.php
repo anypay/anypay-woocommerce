@@ -65,12 +65,12 @@ function init_anypay_gateway_class() {
           
       $raw_post = file_get_contents( 'php://input' );
 	  $decoded  = json_decode( $raw_post );
-      write_log( $decoded->external_id );;
+      write_log( $decoded );;
       if($decoded->status === 'paid'){
 
         $order = wc_get_order( $decoded->external_id  );
         $order->payment_complete();
-	    $order->reduce_order_stock();
+	   # $order->wc_reduce_stock_levels();
 
       }
 
@@ -138,10 +138,11 @@ function init_anypay_gateway_class() {
        // debug_to_console($this->get_home_url())
         $args = array(
           'body' => array(
-           /'amount' =>(float) $order->get_total(),
+            'amount' =>(float) $order->get_total(),
             'currency' => 'BSV',
             'redirect_url' => $this->get_return_url( $order ),
-             'webhook_url' =>  home_url('/?wc-api=wc_gateway_anypay'),
+            'webhook_url' =>  home_url('/?wc-api=wc_gateway_anypay'),
+         //    'webhook_url' =>  'https://b869ffcf.ngrok.io/?wc-api=wc_gateway_anypay',
              'external_id' => $order->id,
           ),
           'headers' => array(
