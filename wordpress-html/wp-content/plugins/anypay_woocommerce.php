@@ -13,7 +13,6 @@ Author URI: http://anypay.global
 */
 // This just echoes the chosen line, we'll position it later.
 //
-add_action( 'plugins_loaded', 'init_anypay_gateway_class' );
 function debug_to_console( $data ) {
     if ( is_array( $data ) )
      $output = "<script>console.log( 'Debug Objects: " . implode( ',', $data) . "' );</script>";
@@ -21,6 +20,15 @@ function debug_to_console( $data ) {
      $output = "<script>console.log( 'Debug Objects: " . $data . "' );</script>";
     echo $output;
 }
+
+
+add_filter( 'woocommerce_payment_gateways', 'add_anypay_gateway_class' );
+
+
+function add_anypay_gateway_class() {
+    $methods[] = 'WC_Gateway_Anypay';
+    return $methods;
+} 
 
 
 
@@ -32,12 +40,13 @@ function debug_to_console( $data ) {
       }
    }
 
+add_action( 'plugins_loaded', 'init_anypay_gateway_class' );
 function init_anypay_gateway_class() {
   class WC_Gateway_Anypay extends WC_Payment_Gateway {
     public function __construct() {
 
 
-      $this->id = 'Anypay';
+      $this->id = 'wc_gateway_anypay';
       $this->has_fields = false;
       $this->description = 'Pay with Bitcoin via Anypay';
       $this->title = 'Anypay';
@@ -52,13 +61,22 @@ function init_anypay_gateway_class() {
       $this->init_settings();
 
 		// Define user set variables.
-      $this->enabled        = $this->get_option( 'enabled' );
-      $this->access_token   = $this->get_option( 'access_token' );
-
+      $this->address        = $this->get_option( 'address' );
+      
       add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
       add_action('woocommerce_api_'.strtolower(get_class($this)), array(&$this, 'handle_callback'));
     }
 
+
+    function admin_options() {
+
+     ?>
+       <h2><?php _e('Anypay Payment Gateway Settings','woocommerce'); ?></h2>
+       <table class="form-table">
+       <?php $this->generate_settings_html(); ?>
+       </table> <?php
+
+    }
 
 
     function handle_callback() {
@@ -78,58 +96,64 @@ function init_anypay_gateway_class() {
 
 	}
 
-    /**
-	 * Initialise Gateway Settings Form Fields.
-     */
-	public function init_form_fields() {
-
-
-     $this->form_fields = array(
-        'enabled' => array(
-			'title'       => 'Enable/Disable',
-			'label'       => 'Enable Anypay Gateway',
-			'type'        => 'checkbox',
-			'description' => '',
-			'default'     => 'yes'
-		),
-		'access_token' => array(
-			'title'       => 'Anypay Merchant Access Token',
-            'type'        => 'text',
-            'default'     => 'ab563200-357f-4be0-8fa9-65da0df91792',
-		),
-
-	  );
-
-     }
-
-
-
-    /**
+     /**
 	 * Processes and saves options.
 	 * If there is an error thrown, will continue to save and validate fields, but will leave the erroring field out.
 	 *
 	 * @return bool was anything saved?
 	 */
 	public function process_admin_options() {
-
 		$saved = parent::process_admin_options();
 
-		// Maybe clear logs.
-		if ( 'yes' !== $this->get_option( 'debug', 'no' ) ) {
-			if ( empty( self::$log ) ) {
-				self::$log = wc_get_logger();
-			}
-			self::$log->clear( 'anypay' );
-		}
+      if( !$this->get_option('access_token') ){
+
+        write_log('Adding option access_token');
+
+        $url = 'https://api.anypay.global/anonymous-accounts';
+        $result = wp_remote_post( $url );
+        $token  = json_decode($result['body'])->access_token->uid;
+        $this->add_option('access_token', $token, 'yes');
+
+      }else{
+
+        write_log('access_token option exists');
+        write_log($this->get_option('access_token'));
+
+      }
+
+
+        $args = array(
+          'method' => 'PUT',
+          'body' => array(
+            'address'    => $_POST['woocommerce_wc_gateway_anypay_address'],
+            'currency' => 'BSV' 
+          ),
+          'headers' => array(
+            'Authorization' => 'Basic ' . base64_encode( $this->get_option('access_token') . ':')
+          )
+        );
+        $url = 'https://api.anypay.global/addresses/BSV';
+        $result = wp_remote_request( $url, $args );
+
 		return $saved;
 	}
 
 
+    /**
+	 * Initialise Gateway Settings Form Fields.
+     */
+	public function init_form_fields() {
 
+     $this->form_fields = array(
+		'address' => array(
+			'title'       => 'Enter BSV Address or HandCash handle',
+            'description' => 'bitcoins are sent here',
+            'type'        => 'text',
+            'default'     => '',
+		),
+	  );
+     }
 
-    public function is_available() {
-        return true;
-    }
     public function process_payment( $order_id ) {
 
         global $woocommerce;
@@ -142,11 +166,11 @@ function init_anypay_gateway_class() {
             'currency' => 'BSV',
             'redirect_url' => $this->get_return_url( $order ),
             'webhook_url' =>  home_url('/?wc-api=wc_gateway_anypay'),
-         //    'webhook_url' =>  'https://b869ffcf.ngrok.io/?wc-api=wc_gateway_anypay',
-             'external_id' => $order->id,
+            'address'    => $this->address,
+            'external_id' => $order->id,
           ),
           'headers' => array(
-            'Authorization' => 'Basic ' . base64_encode( $this->access_token . ':')
+            'Authorization' => 'Basic ' . base64_encode( $this->get_option('access_token') . ':')
           )
         );
         $url = 'https://api.anypay.global/invoices';
@@ -170,9 +194,4 @@ function init_anypay_gateway_class() {
   
   }
 }
-function add_anypay_gateway_class() {
-    $methods[] = 'WC_Gateway_Anypay';
-    return $methods;
-} 
-add_filter( 'woocommerce_payment_gateways', 'add_anypay_gateway_class' );
 
