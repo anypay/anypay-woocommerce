@@ -13,6 +13,11 @@ Author URI: http://anypay.global
 */
 // This just echoes the chosen line, we'll position it later.
 //
+//
+//
+
+if ( ! in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ) ) ) return;
+
 function debug_to_console( $data ) {
     if ( is_array( $data ) )
      $output = "<script>console.log( 'Debug Objects: " . implode( ',', $data) . "' );</script>";
@@ -121,7 +126,7 @@ function init_anypay_gateway_class() {
 
       }
 
-
+       //Sets Anypay Address
         $args = array(
           'method' => 'PUT',
           'body' => array(
@@ -134,6 +139,24 @@ function init_anypay_gateway_class() {
         );
         $url = 'https://api.anypay.global/addresses/BSV';
         $result = wp_remote_request( $url, $args );
+
+/*
+        //Sets Anypay denominaiton
+        $denomination = $this->get_option('woocommerce_currency');
+
+        write_log("denon");
+         write_log($denomination);
+
+        $args1 = array(
+          'method' => 'PUT',
+          'body' => array(
+            'denomination'    => $denomination,
+          ),
+          'headers' => array(
+            'Authorization' => 'Basic ' . base64_encode( $this->get_option('access_token') . ':')
+          )
+        );
+        $result1 = wp_remote_request( `https://api.anypay.global/settings/denomination`, $args1 );
 
 		return $saved;
 	}
