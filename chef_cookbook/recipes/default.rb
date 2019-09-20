@@ -42,7 +42,7 @@ docker_container 'woocommerceanypayglobal_wordpress_1' do
     "WORDPRESS_DB_NAME=#{data_bag_item('anypay', 'anypaymugs')['WORDPRESS_DB_NAME']}"
   ]
   volumes [
-    "wordpress-html:/var/www/html"
+    "/opt/woocommerce.anypay.global/wordpress-html:/var/www/html"
   ]
   port "8080:80"
 end
