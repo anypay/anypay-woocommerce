@@ -18,36 +18,27 @@ Author URI: http://anypay.global
 
 if ( ! in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ) ) ) return;
 
-function debug_to_console( $data ) {
-    if ( is_array( $data ) )
-     $output = "<script>console.log( 'Debug Objects: " . implode( ',', $data) . "' );</script>";
-     else
-     $output = "<script>console.log( 'Debug Objects: " . $data . "' );</script>";
-    echo $output;
-}
-
-
 add_filter( 'woocommerce_payment_gateways', 'add_anypay_gateway_class' );
-
 
 function add_anypay_gateway_class() {
     $methods[] = 'WC_Gateway_Anypay';
     return $methods;
 } 
 
-
-
- function write_log ( $log )  {
-      if ( is_array( $log ) || is_object( $log ) ) {
-         error_log( print_r( $log, true ) );
-      } else {
-         error_log( $log );
-      }
-   }
+function write_log ( $log )  {
+  if ( is_array( $log ) || is_object( $log ) ) {
+    error_log( print_r( $log, true ) );
+  } else {
+    error_log( $log );
+  }
+}
 
 add_action( 'plugins_loaded', 'init_anypay_gateway_class' );
+
 function init_anypay_gateway_class() {
+
   class WC_Gateway_Anypay extends WC_Payment_Gateway {
+
     public function __construct() {
 
 
@@ -88,12 +79,17 @@ function init_anypay_gateway_class() {
           
       $raw_post = file_get_contents( 'php://input' );
 	  $decoded  = json_decode( $raw_post );
-      write_log( $decoded );;
-      if($decoded->status === 'paid'){
+      write_log( $decoded );
+      if($decoded->status === 'paid' || $decoded->status === 'overpaid'){
 
         $order = wc_get_order( $decoded->external_id  );
-        $order->payment_complete();
+        $order->payment_complete($decoded->uid);
 	   # $order->wc_reduce_stock_levels();
+
+      }
+      else if( $decoded->status === 'underpaid' ){
+
+        $order->set_status('underpaid', $decoded);
 
       }
 
@@ -107,8 +103,9 @@ function init_anypay_gateway_class() {
 	 *
 	 * @return bool was anything saved?
 	 */
-	public function process_admin_options() {
-		$saved = parent::process_admin_options();
+	function process_admin_options() {
+
+      $saved = parent::process_admin_options();
 
       if( !$this->get_option('access_token') ){
 
@@ -118,11 +115,6 @@ function init_anypay_gateway_class() {
         $result = wp_remote_post( $url );
         $token  = json_decode($result['body'])->access_token->uid;
         $this->add_option('access_token', $token, 'yes');
-
-      }else{
-
-        write_log('access_token option exists');
-        write_log($this->get_option('access_token'));
 
       }
 
@@ -140,12 +132,8 @@ function init_anypay_gateway_class() {
         $url = 'https://api.anypay.global/addresses/BSV';
         $result = wp_remote_request( $url, $args );
 
-/*
-        //Sets Anypay denominaiton
-        $denomination = $this->get_option('woocommerce_currency');
-
-        write_log("denon");
-         write_log($denomination);
+        //Set anypay denomination
+        $denomination = get_woocommerce_currency();
 
         $args1 = array(
           'method' => 'PUT',
@@ -156,16 +144,17 @@ function init_anypay_gateway_class() {
             'Authorization' => 'Basic ' . base64_encode( $this->get_option('access_token') . ':')
           )
         );
-        $result1 = wp_remote_request( `https://api.anypay.global/settings/denomination`, $args1 );
+        $result1 = wp_remote_request( 'https://api.anypay.global/settings/denomination', $args1 );
 
-		return $saved;
+        return $saved;
+
 	}
 
 
     /**
 	 * Initialise Gateway Settings Form Fields.
      */
-	public function init_form_fields() {
+	function init_form_fields() {
 
      $this->form_fields = array(
 		'address' => array(
@@ -177,7 +166,7 @@ function init_anypay_gateway_class() {
 	  );
      }
 
-    public function process_payment( $order_id ) {
+    function process_payment( $order_id ) {
 
         global $woocommerce;
 
@@ -198,12 +187,8 @@ function init_anypay_gateway_class() {
         );
         $url = 'https://api.anypay.global/invoices';
         $result = wp_remote_post( $url, $args );
-        debug_to_console('result body');
-        debug_to_console($result['body']);
         // Mark as on-hold (we're awaiting the cheque)t
         $order->update_status('pending-payment', __( 'Awaiting bitcoin payment', 'woocommerce' ));
-        $order->uid = json_decode($result['body']->uid);
-        
         // Remove cart
         $woocommerce->cart->empty_cart();
 
