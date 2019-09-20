@@ -56,6 +56,8 @@ function init_anypay_gateway_class() {
 	  $this->init_form_fields();
       $this->init_settings();
 
+
+    
 		// Define user set variables.
       $this->address        = $this->get_option( 'address' );
       
@@ -111,10 +113,11 @@ function init_anypay_gateway_class() {
 
         write_log('Adding option access_token');
 
+      
         $url = 'https://api.anypay.global/anonymous-accounts';
         $result = wp_remote_post( $url );
         $token  = json_decode($result['body'])->access_token->uid;
-        $this->add_option('access_token', $token, 'yes');
+        $this->update_option('access_token', $token, 'yes');
 
       }
 
