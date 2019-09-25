@@ -289,7 +289,9 @@ function init_anypay_gateway_class() {
 
     function process_payment( $order_id ) {
 
-        global $woocommerce;
+       global $woocommerce;
+
+       $anypay_settings = $this->get_option('woocommerce_anypay_settings');
 
        $order = new WC_Order( $order_id );
        // debug_to_console($this->get_home_url())
@@ -303,13 +305,11 @@ function init_anypay_gateway_class() {
             'external_id' => $order->id,
           ),
           'headers' => array(
-            'Authorization' => 'Basic ' . base64_encode( $this->get_option('access_token') . ':')
+            'Authorization' => 'Basic ' . base64_encode( $anypay_settings['access_token'] . ':')
           )
         );
         $url = 'https://api.anypay.global/invoices';
         $result = wp_remote_post( $url, $args );
-
-        write_log($result['response']['code']);
 
         if( $result['response']['code'] === 200){
 
