@@ -34,13 +34,12 @@ and previous license notice:
 Copyright (c) 2016 Steven Zeiler
 
  */
-
 if ( ! in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ) ) ) return;
 
 add_filter( 'woocommerce_payment_gateways', 'add_anypay_gateway_class' );
 
 
-function add_anypay_gateway_class() {
+function add_anypay_gateway_class($methods) {
     $methods[] = 'WC_Gateway_Anypay';
     return $methods;
 } 
