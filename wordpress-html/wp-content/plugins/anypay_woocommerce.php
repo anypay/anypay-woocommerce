@@ -105,7 +105,7 @@ function init_anypay_gateway_class() {
       $this->icon = 'https://i1.wp.com/anypayinc.com/wp-content/uploads/2019/02/anypayMark_256.png';
       $this->order_button_text = __('Pay with Bitcoin SV', 'woocommerce');
       $this->method_title = 'Anypay Gateway';
-      $this->method_description = sprintf( 'The simplist and easiest way to accept Bitcoin at your Woocommerce store.  Read more <a href="%1$s" target="_blank">how does it work</a>.', 'https://anypayinc.com' );;
+      $this->method_description = sprintf( 'The simplist and easiest way to accept Bitcoin at your Woocommerce store.  Read more <a href="%1$s" target="_blank">how does it work</a>.', 'https://anypayinc.com/earn-bitcoin-at-your-woocommerce-store' );;
       $this->supports = array('products');
 
      	// Load the settings.
@@ -270,10 +270,13 @@ function init_anypay_gateway_class() {
             
     }
 
-    //To do 
     function anypay_is_valid_currency(){
-
-      return true;
+      if (!in_array(get_option('woocommerce_currency'), array (
+             'AED','AFN','AMD' ,'ANG' , 'AOA' , 'ARS', 'AUD', 'AWG', 'AZN' , 'BAM' , 'BBD' , 'BDT' , 'BGN' , 'BHD', 'BIF', 'BMD', 'BND', 'BOB', 'BRL', 'BSD', 'BWP', 'BYR', 'BYN', 'BZD', 'CAD', 'CDF', 'CHF', 'CLP', 'CNY', 'COP', 'CRC', 'CSK', 'CVE', 'CZK', 'DJF','DKK','DOP','DZD','EGP', 'ERN','ETB','EUR','FJD','FKP','GBP','GEL','GHS', 'GIP','GMD', 'GNF', 'GTQ','GWP','GYD','HKD','HNL','HRK','HTG','HUF', 'IDR', 'ILS','INR','IQD','ISK','JMD','JOD','JPY','KES','KGS','KHR','KMF','KRW','KWD','KYD','KZT','LAK','LBP','LKR','LRD','LSL','LTL','LVL','MAD','MDL','MGA','MKD','MMK','MNT','MOP','MRO','MUR','MVR','MWK','MXN','MYR','MZN', 'NAD', 'NGN', 'NIO','NOK', 'NPR', 'NZD','OMR','PAB','PEN','PGK','PHP','PKR','PLN','PYG','QAR','RON','RSD', 'RUB', 'RWF', 'SAR','SBD','SCR','SEK','SGD','SHP','SLL','SOS','SRD','SSP','STD','SYP','SZL','THB','TJS','TND','TOP','TRY','TTD','TWD','TZS','UAH','UGX','USD','UTU','UZS','VEF','VND','VUV','WST','XAF','XCD','XOF','XPF','YER','ZAR','ZMK','ZMW','ZWD')))
+      {
+        return false;
+      }
+     return true;
     }
 
     public function anypay_convert($currency, $value){
