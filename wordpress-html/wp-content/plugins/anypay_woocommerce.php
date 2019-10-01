@@ -2,41 +2,21 @@
 /**
  * @package Anypay_WooCommerce
  * @version 1.7.2
+ * Plugin Name: Anypay WooCommerce
+ * Plugin URI: http://wordpress.org/plugins/anypay-woocommerce/
+ * Description: Bitcoin Checkout for WooCommerce Stores
+ * Author: Anypay
+ * Author URI: https://anypayinc.com 
+ * Contributors: brandonbryant
+ * Tags: bitcoin, payments, BSV, cryptocurrency, satoshi
+ * Requires PHP: 5.6
+ * Requires at least: 4.0
+ * Tested up to: 4.9.7
+ * License: GPLv2 or later
+ *License URI: https://www.gnu.org/licenses/gpl-2.0.html
  */
-/*
-Plugin Name: Anypay WooCommerce
-Plugin URI: http://wordpress.org/plugins/anypay-woocommerce/
-Description: Bitcoin Checkout for WooCommerce Stores
-Author: Anypay
-Version: 1.7.2
-Author URI: https://anypayinc.com 
-*/
-/*
-The accompanying files under various copyrights.
 
-Copyright (c) 2017, 2018, 2019 Anypay Inc.
-
-Permission to use, copy, modify, and distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-The accompanying files incorporate work covered by the following copyright
-and previous license notice:
-
-Copyright (c) 2016 Steven Zeiler
-
- */
 if ( ! in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ) ) ) return;
-
-
 
 add_filter( 'woocommerce_payment_gateways', 'add_anypay_gateway_class' );
 
@@ -46,17 +26,8 @@ function add_anypay_gateway_class($methods) {
 } 
 
 global $anypay_db_version;
+
 $anypay_db_version = '1.0.0';
-
-function write_log ( $log )  {
-  if ( is_array( $log ) || is_object( $log ) ) {
-    error_log( print_r( $log, true ) );
-  } else {
-    error_log( $log );
-  }
-}
-
-
 
 function anypay_install()
 {
@@ -83,8 +54,11 @@ function anypay_install()
     ) $charset_collate;";
     
     require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
+
     dbDelta($sql);
+
     add_option('anypay_db_version', $anypay_db_version);
+
 }
 
 register_activation_hook(__FILE__, 'anypay_install');
@@ -96,7 +70,6 @@ function init_anypay_gateway_class() {
   class WC_Gateway_Anypay extends WC_Payment_Gateway {
 
     public function __construct() {
-
 
       $this->id = 'wc_gateway_anypay';
       $this->has_fields = false;
@@ -112,10 +85,6 @@ function init_anypay_gateway_class() {
 	  $this->init_form_fields();
       $this->init_settings();
 
-		// Define user set variables.
-      $this->address        = $this->get_option( 'address' );
-      $this->enabled        = $this->get_option( 'enabled' );
-      
       add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
       add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'save_anypay_settings' ) );
       add_action('woocommerce_api_'.strtolower(get_class($this)), array(&$this, 'handle_callback'));
@@ -137,21 +106,19 @@ function init_anypay_gateway_class() {
 
     public function handle_callback() {
 
-      require_once ABSPATH . 'wp-includes/formatting.php';
-
       $raw_post = file_get_contents( 'php://input' );
 
 	  $decoded  = json_decode( $raw_post );
 
-      $safe_status = santize_text_field($decoded->status);
+      $safe_status = sanitize_text_field($decoded->status);
 
-      $safe_uid = santize_text_field($decoded->uid);
+      $safe_uid = sanitize_text_field($decoded->uid);
 
       if( strlen($safe_uid) > 36 ){
         $safe_uid = substr( $safe_uid, 0 , 36);
       }
 
-      $safe_hash = santize_text_field($decoded->hash);
+      $safe_hash = sanitize_text_field($decoded->hash);
 
       if(strlen($safe_hash) > 64){
         $safe_hash = substr($safe_hash, 0, 64);
@@ -159,7 +126,7 @@ function init_anypay_gateway_class() {
 
       $safe_invoice_amount_paid = floatval($decoded->invoice_amount_paid);
 
-      $safe_output_hash = santize_text_field($decoded->output_hash);
+      $safe_output_hash = sanitize_text_field($decoded->output_hash);
 
       if(strlen($safe_output_hash) > 64){
         $safe_output_hash = substr($safe_output_hash, 0, 64);
@@ -205,7 +172,7 @@ function init_anypay_gateway_class() {
 
       }
 
-      $address = santize_text_field( $_POST['woocommerce_wc_gateway_anypay_address'] );
+      $address = sanitize_text_field( $_POST['woocommerce_wc_gateway_anypay_address'] );
 
       //Sets Anypay Address
       $args = array(
@@ -229,9 +196,9 @@ function init_anypay_gateway_class() {
 
       }
 
-      $business_name = santize_text_field($_POST['woocommerce_wc_gateway_anypay_merchant']);
+      $business_name = sanitize_text_field($_POST['woocommerce_wc_gateway_anypay_merchant']);
 
-      $anypay_email = sanatize_email( $_POST['woocommerce_wc_gateway_anypay_email']);
+      $anypay_email = sanitize_email( $_POST['woocommerce_wc_gateway_anypay_email']);
 
       $denomination = get_woocommerce_currency();
 
@@ -273,8 +240,8 @@ function init_anypay_gateway_class() {
                     'label' => __('On', 'woocommerce'),
                     'default' => 'yes'
         ),
-		'address' => array(
-			'title'       => 'Enter BSV Address or HandCash handle',
+		'anypay_address' => array(
+			'title'       => 'BSV Address',
             'description' => 'bitcoins are sent here',
             'type'        => 'text',
             'default'     => '',
@@ -294,9 +261,10 @@ function init_anypay_gateway_class() {
 	  );
      }
 
-      public function payment_fields() {
+     public function payment_fields() {
               
             $total = WC()->cart->total;
+
             $currency = get_woocommerce_currency();
 
             try {
@@ -344,8 +312,6 @@ function init_anypay_gateway_class() {
 
     function process_payment( $order_id ) {
 
-       write_log('process payment');
-
        global $woocommerce;
 
        $anypay_settings = $this->get_option('woocommerce_anypay_settings');
@@ -380,11 +346,9 @@ function init_anypay_gateway_class() {
 
          $invoice = json_decode($result['body']);
 
-         write_log($invoice);
+         $safe_status = sanitize_text_field($invoice->status);
 
-         $safe_status = santize_text_field($invoice->status);
-
-         $safe_uid = santize_text_field($invoice->uid);
+         $safe_uid = sanitize_text_field($invoice->uid);
 
          if( strlen($safe_uid) > 36 ){
            $safe_uid = substr( $safe_uid, 0 , 36);
@@ -396,7 +360,7 @@ function init_anypay_gateway_class() {
 
          $safe_currency = sanitize_text_field($invoice->currency);
 
-         $safe_denominiation_currency = sanitize_text_field($invoice->denomination_currency);
+         $safe_denomination_currency = sanitize_text_field($invoice->denomination_currency);
 
          $this->anypay_createInvoice( $order->id, $safe_uid, $safe_account_id, $safe_amount, $safe_currency, $safe_status, $safe_denomination_currency);
 
@@ -409,28 +373,6 @@ function init_anypay_gateway_class() {
 
     }
 
-    public function anypay_getInvoice($order_id){
-
-      global $wpdb;
-
-      if(!is_null($order_id)){
-
-        $order_id = esc_order($order_id);
-
-      }
-
-      $query = $wpdb->prepare(
-        "SELECT *
-        FROM {$wpdb->prefix}woocommerce_anypay_invoices
-        WHERE order_id = %d",
-        $order_id
-      );
-
-      $invoices = $wpdb->get_results($query);
-
-      return $invoices;
-
-    }
 
     public function anypay_createInvoice($order_id, $uid, $account_id, $amount, $currency, $status, $denomination){
    
