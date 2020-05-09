@@ -90,8 +90,9 @@ function init_anypay_gateway_class() {
       $this->title = 'Anypay';
       $this->icon =  plugins_url('anypay_logo.png', __FILE__ );
       $this->order_button_text = __('Pay with Bitcoin SV', 'woocommerce');
-      $this->method_title = 'Anypay Gateway';
-      $this->method_description = sprintf( 'The simplist and easiest way to accept Bitcoin at your Woocommerce store.  Read more <a href="%1$s" target="_blank">how does it work</a>.', 'https://anypayinc.com/earn-bitcoin-at-your-woocommerce-store' );;
+      $this->method_title = 'Anypay';
+      $this->method_description = sprintf( 'The simplist and easiest way to
+      accept Bitcoins at your Woocommerce store.  <a href="%1$s" target="_blank">Read more</a>.', 'http://anypayinc.com/earn-bitcoin-at-your-woocommerce-store' );;
       $this->supports = array('products');
 
      	// Load the settings.
@@ -181,25 +182,41 @@ function init_anypay_gateway_class() {
 
       }
 
-      $email = sanitize_text_field( $_POST['woocommerce_wc_gateway_anypay_email'] );
-
-      //Sets Anypay Address
-      $args = array(
-        'method' => 'GET'
-      );
+      $email = sanitize_email($_POST['woocommerce_wc_gateway_anypay_email']);
+      echo '<script>console.log("Email: ' . $email . '")</script>';
 
       $url = 'https://api.anypayinc.com/accounts/' . $email ;
 
-      $result = wp_remote_request( $url );
+      $result = wp_remote_get( $url );
 
       if( $result['response']['code'] === 200 ){
+        echo '<script>console.log("' . $url . '")</script>';
+
+        $body = wp_remote_retrieve_body( $result );
+
+        echo '<script>console.log("BODY:")</script>';
+        echo '<script>console.log("' . $body . '")</script>';
+
+        $account = json_decode($body);
+
+        echo '<script>console.log("' . $account->id . '")</script>';
+
+        echo '<script>console.log("ANYPAY ACCOUNT CODE' .
+        $result['response']['code'] . '")</script>';
 
         echo '<script>console.log("ANYPAY EMAIL' . $email . '")</script>';
-        $anypay_settings['email'] = $email;
+        $anypay_settings['email'] = $body->email;
+        $anypay_settings['account_id'] = $body->id;
+        $anypay_settings['coins'] = $body->coins;
 
       } else if( $result['response']['code'] === 404 ){
         // not found
         echo '<script>console.log("ANYPAY ACCOUNT NOT FOUND")</script>';
+        //$error_message = 'Anypay Account Not Found!'
+        echo '<script>alert("ANYPAY ACCOUNT NOT FOUND")</script>';
+        $anypay_settings['email'] = null;
+
+        unset($_POST);
 
       } else {
 
@@ -217,15 +234,11 @@ function init_anypay_gateway_class() {
 	function init_form_fields() {
 
      $this->form_fields = array(
-      'enabled' => array(
-        'title' => __('On/off', 'woocommerce'),
-        'type' => 'checkbox',
-        'label' => __('On', 'woocommerce'),
-        'default' => 'yes'
-      ),
-      'anypay_address' => array(
+      'email' => array(
         'title'       => 'Anypay Account Email',
-        'description' => 'First register your account at https://anypayinc.com/admin',
+        'description' => 'First <a target="_blank"
+        href="https://anypayinc.com/admin">register</a>
+        your account at Anypay',
         'type'        => 'text',
         'default'     => '',
       ),
