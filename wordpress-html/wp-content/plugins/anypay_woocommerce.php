@@ -1,9 +1,9 @@
 <?php
 /**
  * @package Anypay_WooCommerce
- * @version 1.7.2
  * Plugin Name: Anypay WooCommerce
  * Plugin URI: http://wordpress.org/plugins/anypay-woocommerce/
+ * Version: 0.2.0
  * Description: Bitcoin Checkout for WooCommerce Stores
  * Author: Anypay
  * Author URI: https://anypayinc.com 
@@ -15,6 +15,10 @@
  * License: GPLv2 or later
  *License URI: https://www.gnu.org/licenses/gpl-2.0.html
  */
+
+define( 'WP_DEBUG', true );
+define( 'WP_DEBUG_LOG', true );
+define( 'WP_DEBUG_DISPLAY', true );
 
 if ( ! in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ) ) ) return;
 
@@ -36,6 +40,7 @@ function anypay_install()
     global $anypay_db_version;
     
     $invoice_table = $wpdb->prefix . 'woocommerce_anypay_invoices';
+    $settings_table = $wpdb->prefix . 'woocommerce_anypay_settings';
     $charset_collate = $wpdb->get_charset_collate();
     
     $sql .= "CREATE TABLE $invoice_table (
@@ -52,8 +57,16 @@ function anypay_install()
         denomination text NOT NULL,
         PRIMARY KEY (id)
     ) $charset_collate;";
+
     
     require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
+
+    dbDelta($sql);
+
+    $sql .= "CREATE TABLE $settings_table (
+        id mediumint(9) NOT NULL AUTO_INCREMENT,
+        email text,
+    ) $charset_collate;";
 
     dbDelta($sql);
 
@@ -82,7 +95,7 @@ function init_anypay_gateway_class() {
       $this->supports = array('products');
 
      	// Load the settings.
-	  $this->init_form_fields();
+      $this->init_form_fields();
       $this->init_settings();
 
       add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
@@ -156,71 +169,41 @@ function init_anypay_gateway_class() {
 	 */
 	function save_anypay_settings() {
 
+      $my_string = 'Save Settings';
+      do_action( 'php_console_log', $my_string );
+
+
       $anypay_settings = $this->get_option('woocommerce_anypay_settings');
 
       if( !$anypay_settings ){
 
-        $url = 'https://api.anypay.global/anonymous-accounts';
-
-        $result = wp_remote_post( $url );
-
-        $token  = sanitize_text_field(json_decode($result['body'])->access_token->uid);
-
         $anypay_settings = array();
-
-        $anypay_settings['access_token'] = $token;
 
       }
 
-      $address = sanitize_text_field( $_POST['woocommerce_wc_gateway_anypay_address'] );
+      $email = sanitize_text_field( $_POST['woocommerce_wc_gateway_anypay_email'] );
 
       //Sets Anypay Address
       $args = array(
-        'method' => 'PUT',
-        'body' => array(
-          'address'    => $address,
-          'currency' => 'BSV' 
-         ),
-        'headers' => array(
-          'Authorization' => 'Basic ' . base64_encode( $anypay_settings['access_token'] . ':')
-        )
+        'method' => 'GET'
       );
 
-      $url = 'https://api.anypay.global/addresses/BSV';
+      $url = 'https://api.anypayinc.com/accounts/' . $email ;
 
-      $result = wp_remote_request( $url, $args );
+      $result = wp_remote_request( $url );
 
       if( $result['response']['code'] === 200 ){
 
-        $anypay_settings['address'] = $address;
-
-      }
-
-      $business_name = sanitize_text_field($_POST['woocommerce_wc_gateway_anypay_merchant']);
-
-      $anypay_email = sanitize_email( $_POST['woocommerce_wc_gateway_anypay_email']);
-
-      $denomination = get_woocommerce_currency();
-
-      $args = array(
-        'method' => 'PUT',
-        'body' => array(
-          'denomination' => $denomination,
-          'business_name' => $business_name,
-          'email' => $anypay_email 
-        ),
-        'headers' => array(
-          'Authorization' => 'Basic ' . base64_encode( $anypay_settings['access_token'] . ':')
-        )
-      );
-
-      $result = wp_remote_request( 'https://api.anypay.global/account', $args );
-
-      if( $result['response']['code'] === 200 ){
-
+        echo '<script>console.log("ANYPAY EMAIL' . $email . '")</script>';
         $anypay_settings['email'] = $email;
-        $anypay_settings['business_name'] = $business_name;
-        $anypay_settings['denomination'] = $denomination;
+
+      } else if( $result['response']['code'] === 404 ){
+        // not found
+        echo '<script>console.log("ANYPAY ACCOUNT NOT FOUND")</script>';
+
+      } else {
+
+        echo '<script>console.log("ANYPAY ERROR")</script>';
 
       }
 
@@ -234,69 +217,26 @@ function init_anypay_gateway_class() {
 	function init_form_fields() {
 
      $this->form_fields = array(
-        'enabled' => array(
-                    'title' => __('On/off', 'woocommerce'),
-                    'type' => 'checkbox',
-                    'label' => __('On', 'woocommerce'),
-                    'default' => 'yes'
-        ),
-		'anypay_address' => array(
-			'title'       => 'BSV Address',
-            'description' => 'bitcoins are sent here',
-            'type'        => 'text',
-            'default'     => '',
-		),
-        'merchant' => array(
-                    'title' => __('Store name', 'woocommerce'),
-                    'type' => 'text',
-                    'description' => __('', 'woocommerce'),
-                    'default' => ''
-        ),
-        'email' => array(
-                    'title' => 'Email',
-                    'type' => 'text',
-                    'description' => 'Optional, Allow us to reach out! We want to help promote your website to BSV users and provide the best product possible',
-                    'default' => '' 
-        ),
+      'enabled' => array(
+        'title' => __('On/off', 'woocommerce'),
+        'type' => 'checkbox',
+        'label' => __('On', 'woocommerce'),
+        'default' => 'yes'
+      ),
+      'anypay_address' => array(
+        'title'       => 'Anypay Account Email',
+        'description' => 'First register your account at https://anypayinc.com/admin',
+        'type'        => 'text',
+        'default'     => '',
+      ),
 	  );
-     }
+  }
 
      public function payment_fields() {
               
             $total = WC()->cart->total;
 
             $currency = get_woocommerce_currency();
-
-            try {
-
-                $response = $this->anypay_convert($currency, $total);
-
-                echo '<p class="pwe-eth-pricing-note"><strong>';
-
-                printf( __( 'Payment of %s Bitcoin SV will be due.', 'anypay' ), $response );
-
-                echo '</p></strong>';
-
-            } catch ( \Exception $e ) {
-
-            echo '<div class="woocommerce-NoticeGroup woocommerce-NoticeGroup-checkout">';
-
-            echo '<ul class="woocommerce-error">';
-
-            echo '<li>';
-
-            _e(
-                'Unable to provide an order value in BSV at this time.',
-                'anypay'
-            );
-
-            echo '</li>';
-
-            echo '</ul>';
-
-            echo '</div>';
-
-      }
             
     }
 
@@ -318,13 +258,13 @@ function init_anypay_gateway_class() {
 
        $order = new WC_Order( $order_id );
 
+       $account_id = $anypay_settings['account_id'];
+
        $args = array(
          'body' => array(
            'amount' =>(float) $order->get_total(),
-           'currency' => 'BSV',
            'redirect_url' => $this->get_return_url( $order ),
            'webhook_url' => home_url('/?wc-api=wc_gateway_anypay'), 
-           'address'     => $anypay_settings['address'],
            'external_id' => $order->get_id(),
          ),
          'headers' => array(
@@ -332,7 +272,7 @@ function init_anypay_gateway_class() {
          )
        );
 
-       $url = 'https://api.anypay.global/invoices';
+       $url = 'https://api.anypayinc.com/accounts/' . $account_id . '/invoices';
 
        $result = wp_remote_post( $url, $args );
 
@@ -366,7 +306,7 @@ function init_anypay_gateway_class() {
 
          return array(
           'result'   => 'success',
-          'redirect' => 'https://pos.anypay.global/invoices/' . $safe_uid
+          'redirect' => 'https://anypayapp.com/invoices/' . $safe_uid
          );
 
         }
