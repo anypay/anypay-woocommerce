@@ -12,11 +12,15 @@
         "phpcompatibility/phpcompatibility-wp": "*",
         "woocommerce/woocommerce-sniffs": "^2.0",
         "phpunit/phpunit": "^9.0",
-        "yoast/phpunit-polyfills": "^2.0"
+        "yoast/phpunit-polyfills": "^2.0",
+        "doctrine/instantiator": "^1.5"
     },
     "config": {
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": true
+        },
+        "platform": {
+            "php": "7.4.33"
         }
     }
 }

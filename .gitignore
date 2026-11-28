@@ -1,7 +1,6 @@
 /vendor/
 .svn
 trunk/node_modules/
-trunk/package-lock.json
 .DS_Store
 *.log
 coverage/

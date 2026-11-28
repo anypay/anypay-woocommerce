@@ -54,27 +54,27 @@ jobs:
         with:
           php-version: '8.0'
 
-      - name: Install WordPress and Plugin Check
+      - name: Install WordPress and Plugin Check (static analysis only)
         run: |
           wget -q https://wordpress.org/latest.tar.gz
           tar -xzf latest.tar.gz
           rm latest.tar.gz
           cd wordpress
-          php -r "copy('wp-config-sample.php', 'wp-config.php');"
-          sed -i "s/database_name_here/wordpress/g" wp-config.php
-          sed -i "s/username_here/root/g" wp-config.php
-          sed -i "s/password_here//g" wp-config.php
           mkdir -p wp-content/plugins/anypay-woocommerce
           cp -r ../trunk/* wp-content/plugins/anypay-woocommerce/
           curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
           chmod +x wp-cli.phar
-          ./wp-cli.phar plugin install plugin-check --activate --allow-root --path=.
-          ./wp-cli.phar plugin-check run anypay-woocommerce --format=json --allow-root --path=. || echo "Plugin check completed with warnings"
+          # Install plugin-check via download (doesn't require WordPress database)
+          wget -q https://downloads.wordpress.org/plugin/plugin-check.1.4.0.zip
+          unzip -q plugin-check.1.4.0.zip -d wp-content/plugins/
+          # Run static checks only (no database required)
+          php wp-content/plugins/plugin-check/bin/plugin-check.php run ../trunk --format=json || echo "Plugin check completed with warnings"
 
   phpunit:
     name: PHPUnit Tests (PHP ${{ matrix.php }}, WP ${{ matrix.wp }}, WC ${{ matrix.wc }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         php: ['7.4', '8.0', '8.3']
         wp: ['latest']
