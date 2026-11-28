@@ -150,7 +150,7 @@ jobs:
           vendor/bin/phpunit --coverage-clover=coverage/clover.xml --coverage-text
 
       - name: Upload PHP coverage to Codecov
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@v7
         with:
           files: ./coverage/clover.xml
           flags: php
@@ -178,7 +178,7 @@ jobs:
         run: npm test -- --coverage --coverageReporters=lcov --coverageReporters=text
 
       - name: Upload JS coverage to Codecov
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@v7
         with:
           files: ./coverage-js/lcov.info
           flags: javascript
