@@ -47,9 +47,12 @@ jobs:
           name: Install subversion
           command: sudo apt-get install subversion
 
-      - run:
-          name: Deploy to Wordpress Directory
-          command: .circleci/deploy-wordpress.sh
+      # Deployment to WordPress.org is DISABLED pending manual verification
+      # Uncomment the step below only after the plugin has been approved for resubmission
+      # and you have verified it works correctly in production
+      # - run:
+      #     name: Deploy to Wordpress Directory
+      #     command: .circleci/deploy-wordpress.sh
 
 
 

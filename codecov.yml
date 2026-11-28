@@ -1,0 +1,35 @@
+# Codecov configuration for anypay-woocommerce
+# Docs: https://docs.codecov.com/docs/codecovyml-reference
+
+coverage:
+  status:
+    project:
+      default:
+        target: 70%
+        threshold: 1%
+        informational: false
+    patch:
+      default:
+        target: 70%
+        threshold: 1%
+        informational: false
+
+comment:
+  layout: "reach,diff,flags,tree"
+  behavior: default
+  require_changes: false
+
+flags:
+  php:
+    paths:
+      - trunk/
+  javascript:
+    paths:
+      - trunk/src/
+
+ignore:
+  - "tests/"
+  - "vendor/"
+  - "node_modules/"
+  - "coverage/"
+  - "coverage-js/"

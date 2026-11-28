@@ -1,0 +1,225 @@
+name: CI
+
+on:
+  push:
+    branches: [ master, 'cursor/**' ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  lint-php:
+    name: PHP Lint
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['7.4', '8.0', '8.1', '8.2', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+
+      - name: Lint PHP files
+        run: |
+          find trunk -name "*.php" -not -path "*/vendor/*" -not -path "*/node_modules/*" -print0 | xargs -0 -n1 php -l
+
+  phpcs:
+    name: PHPCS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.0'
+
+      - name: Install dependencies
+        run: composer install
+
+      - name: Run PHPCS
+        run: vendor/bin/phpcs
+
+  plugin-check:
+    name: WordPress Plugin Check
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.0'
+
+      - name: Install WordPress and WP-CLI
+        run: |
+          wget -q https://wordpress.org/latest.tar.gz
+          tar -xzf latest.tar.gz
+          rm latest.tar.gz
+          cd wordpress
+          php -r "copy('wp-config-sample.php', 'wp-config.php');"
+          sed -i "s/database_name_here/wordpress_test/g" wp-config.php
+          sed -i "s/username_here/root/g" wp-config.php
+          sed -i "s/password_here/root/g" wp-config.php
+          sed -i "s/localhost/127.0.0.1/g" wp-config.php
+          mkdir -p wp-content/plugins/anypay-woocommerce
+          cp -r ../trunk/* wp-content/plugins/anypay-woocommerce/
+          curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+          chmod +x wp-cli.phar
+
+      - name: Install WordPress core and Plugin Check
+        run: |
+          cd wordpress
+          ./wp-cli.phar core install --url=http://localhost --title="Test Site" --admin_user=admin --admin_password=admin --admin_email=admin@example.com --allow-root
+          ./wp-cli.phar plugin install plugin-check --activate --allow-root
+
+      - name: Run Plugin Check
+        run: |
+          cd wordpress
+          ./wp-cli.phar plugin-check run anypay-woocommerce --format=json --allow-root > ../plugin-check-results.json || true
+          cat ../plugin-check-results.json
+          # Fail if there are any errors (warnings are OK)
+          if grep -q '"type":"ERROR"' ../plugin-check-results.json; then
+            echo "Plugin Check found errors"
+            exit 1
+          fi
+          echo "Plugin Check passed (warnings only)"
+
+  phpunit:
+    name: PHPUnit Tests (PHP ${{ matrix.php }}, WP ${{ matrix.wp }}, WC ${{ matrix.wc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.0', '8.3']
+        wp: ['latest']
+        wc: ['9.4.0']
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, zip, dom, simplexml
+          coverage: pcov
+          tools: composer
+
+      - name: Install Composer dependencies
+        run: composer install
+
+      - name: Install Subversion
+        run: sudo apt-get update && sudo apt-get install -y subversion
+
+      - name: Install WordPress test suite
+        run: bash bin/install-wp-tests.sh wordpress_test root root 127.0.0.1 ${{ matrix.wp }} true
+
+      - name: Download WooCommerce
+        run: |
+          mkdir -p /tmp/wordpress/wp-content/plugins
+          cd /tmp/wordpress/wp-content/plugins
+          wget -q https://downloads.wordpress.org/plugin/woocommerce.${{ matrix.wc }}.zip
+          unzip -q woocommerce.${{ matrix.wc }}.zip
+          rm woocommerce.${{ matrix.wc }}.zip
+
+      - name: Run PHPUnit tests
+        run: |
+          sed -i "s/define( 'DB_HOST', 'localhost' );/define( 'DB_HOST', '127.0.0.1' );/" /tmp/wordpress-tests-lib/wp-tests-config.php
+          vendor/bin/phpunit --coverage-clover=coverage/clover.xml --coverage-text
+
+      - name: Upload PHP coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage/clover.xml
+          flags: php
+          name: php-${{ matrix.php }}-wp-${{ matrix.wp }}-wc-${{ matrix.wc }}
+
+  jest:
+    name: Jest Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: trunk/package.json
+
+      - name: Install dependencies
+        working-directory: trunk
+        run: npm ci
+
+      - name: Run Jest tests with coverage
+        working-directory: trunk
+        run: npm test -- --coverage --coverageReporters=lcov --coverageReporters=text
+
+      - name: Upload JS coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage-js/lcov.info
+          flags: javascript
+          name: javascript
+
+  build-blocks:
+    name: Build WooCommerce Blocks JS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: trunk/package.json
+
+      - name: Install dependencies
+        working-directory: trunk
+        run: npm ci
+
+      - name: Build blocks
+        working-directory: trunk
+        run: npm run build
+
+      - name: Check build artifacts
+        working-directory: trunk
+        run: |
+          if [ ! -f "build/index.js" ]; then
+            echo "Error: build/index.js not found"
+            exit 1
+          fi
+          if [ ! -f "build/index.asset.php" ]; then
+            echo "Error: build/index.asset.php not found"
+            exit 1
+          fi
+          echo "Build artifacts verified"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifacts
+          path: trunk/build/

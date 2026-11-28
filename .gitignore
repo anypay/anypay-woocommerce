@@ -1,2 +1,8 @@
 /vendor/
 .svn
+trunk/node_modules/
+.DS_Store
+*.log
+coverage/
+coverage-js/
+.phpunit.result.cache

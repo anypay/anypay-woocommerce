@@ -6,6 +6,7 @@
   <a href="https://www.anypayx.com"><img src="https://img.shields.io/badge/Anypay-Bitcoin%20%26%20Stablecoin%20Payments-0077C0?style=for-the-badge&labelColor=161616" alt="Anypay" /></a>
   <a href="https://wordpress.org/plugins/anypay-woocommerce/"><img src="https://img.shields.io/wordpress/plugin/v/anypay-woocommerce?style=for-the-badge&logo=wordpress&logoColor=white&labelColor=161616" alt="WordPress Plugin" /></a>
   <a href="https://wordpress.org/plugins/anypay-woocommerce/"><img src="https://img.shields.io/wordpress/plugin/dt/anypay-woocommerce?style=for-the-badge&logo=wordpress&logoColor=white&labelColor=161616" alt="Downloads" /></a>
+  <a href="https://codecov.io/gh/anypay/anypay-woocommerce"><img src="https://img.shields.io/codecov/c/github/anypay/anypay-woocommerce?style=for-the-badge&logo=codecov&logoColor=white&labelColor=161616" alt="Code Coverage" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv2%2B-0077C0?style=for-the-badge&labelColor=161616" alt="License" /></a>
 </p>
 
