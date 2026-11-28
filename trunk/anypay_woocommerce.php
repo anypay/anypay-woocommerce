@@ -1,355 +1,421 @@
 <?php
 /**
- * @package Anypay_WooCommerce
- * Version: 0.7.0
- * Plugin Name: Anypay WooCommerce
- * Plugin URI: http://wordpress.org/plugins/anypay-woocommerce/
- * Description: Bitcoin and multi-coin checkout for e-commerce stores.
+ * Plugin Name: Anypay for WooCommerce
+ * Plugin URI: https://wordpress.org/plugins/anypay-woocommerce/
+ * Description: Accept Bitcoin, Ethereum, and stablecoins (USDC, USDT) on your WooCommerce store via Anypay.
+ * Version: 1.0.0
  * Author: Anypay
  * Author URI: https://anypayx.com
- * Contributors: owenkellogg, brandonbryant, eddiewillers, pshenmic
- * Tags: bitcoin, payments, BSV
- * Requires PHP: 5.6
- * Requires at least: 4.0
- * Stable Tag: 0.6.1
- * Tested up to: 6.1
+ * Text Domain: anypay-woocommerce
+ * Domain Path: /languages
+ * Requires at least: 5.8
+ * Requires PHP: 7.4
+ * Tested up to: 6.7
+ * WC requires at least: 7.0
+ * WC tested up to: 9.4
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
- **/
+ *
+ * @package Anypay_WooCommerce
+ */
 
-if ( ! in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ) ) ) return;
-
-add_filter( 'woocommerce_payment_gateways', 'add_anypay_gateway_class' );
-
-function add_anypay_gateway_class($methods) {
-    $methods[] = 'WC_Gateway_Anypay';
-    return $methods;
+// Prevent direct file access.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
 }
 
-global $anypay_db_version;
-
-$anypay_db_version = '1.0.0';
-
-function anypay_install()
-{
-
-    global $wpdb;
-    global $anypay_db_version;
-
-    $invoice_table = $wpdb->prefix . 'woocommerce_anypay_invoices';
-    $charset_collate = $wpdb->get_charset_collate();
-
-    $sql .= "CREATE TABLE $invoice_table (
-        id mediumint(9) NOT NULL AUTO_INCREMENT,
-        order_id mediumint(9) NOT NULL,
-        uid text NOT NULL,
-        account_id mediumint(9) NOT NULL,
-        amount float NOT NULL,
-        currency text NOT NULL,
-        status text NOT NULL,
-        hash text,
-        output_hash text,
-        amount_paid float,
-        denomination text NOT NULL,
-        PRIMARY KEY (id)
-    ) $charset_collate;";
-
-    require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-
-    dbDelta($sql);
-
-    add_option('anypay_db_version', $anypay_db_version);
-
+// Check if WooCommerce is active.
+if ( ! in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins', get_option( 'active_plugins' ) ), true ) ) {
+	return;
 }
 
-register_activation_hook(__FILE__, 'anypay_install');
+define( 'ANYPAY_WC_VERSION', '1.0.0' );
+define( 'ANYPAY_WC_DB_VERSION', '1.0.0' );
+define( 'ANYPAY_WC_PLUGIN_FILE', __FILE__ );
+define( 'ANYPAY_WC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
-add_action( 'plugins_loaded', 'init_anypay_gateway_class' );
+/**
+ * Add Anypay gateway to WooCommerce.
+ *
+ * @param array $methods Payment gateway methods.
+ * @return array
+ */
+function anypay_wc_add_gateway_class( $methods ) {
+	$methods[] = 'WC_Gateway_Anypay';
+	return $methods;
+}
+add_filter( 'woocommerce_payment_gateways', 'anypay_wc_add_gateway_class' );
 
-function init_anypay_gateway_class() {
-
-  class WC_Gateway_Anypay extends WC_Payment_Gateway {
-    public function __construct() {
-      $settings = $this->get_option('woocommerce_anypay_settings');
-      $account_id = $settings->account_id;
-
-      $this->id = 'wc_gateway_anypay';
-      $this->has_fields = false;
-      $this->description = 'Pay with Bitcoin via Anypay';
-      $this->title = 'Anypay';
-      $this->icon = 'https://bico.media/9aa6da6372c5a706339cf6d0e8343ff8d48e45f381bc3e3d4e126cc7f9e2a8bf.png';
-      $this->order_button_text = __('Pay with Anypay', 'woocommerce');
-      $this->method_title = 'Anypay';
-      $this->method_description = sprintf( 'Simple Bitcoin Checkout for WordPress.' );
-      $this->supports = array('products');
-
-      // Load the settings.
-	  $this->init_form_fields();
-      $this->init_settings();
-
-      add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
-      add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'save_anypay_settings' ) );
-      add_action('woocommerce_api_'.strtolower(get_class($this)), array(&$this, 'handle_callback'));
-
-
-    }
-
-
-    function admin_options() {
-     ?>
-       <h2><?php _e('Anypay Payment Gateway Settings','woocommerce'); ?></h2>
-       <table class="form-table">
-       <?php $this->generate_settings_html(); ?>
-       </table> <?php
-
-    }
-
-    public function handle_callback() {
-      $raw_post = file_get_contents( 'php://input' );
-
-	  $decoded  = json_decode( $raw_post );
-
-      $safe_status = sanitize_text_field($decoded->status);
-
-      $safe_uid = sanitize_text_field($decoded->uid);
-
-      if (strlen($safe_uid) > 36 ) {
-        $safe_uid = substr( $safe_uid, 0 , 36);
-      }
-
-      $safe_hash = sanitize_text_field($decoded->hash);
-
-      if (strlen($safe_hash) > 64) {
-        $safe_hash = substr($safe_hash, 0, 64);
-      }
-
-      $safe_invoice_amount_paid = floatval($decoded->invoice_amount_paid);
-
-      $safe_output_hash = sanitize_text_field($decoded->output_hash);
-
-      if (strlen($safe_output_hash) > 64) {
-        $safe_output_hash = substr($safe_output_hash, 0, 64);
-      }
-
-      $safe_external_id = intval($decoded->external_id);
-
-      if ($decoded->status === 'paid') {
-        $order = wc_get_order( $safe_external_id  );
-
-        $order->payment_complete($safe_uid);
-      }
-
-      $this->anypay_updateInvoice($safe_uid, $safe_hash, $safe_status, $safe_invoice_amount_paid, $safe_output_hash);
-
-      exit();
+/**
+ * Declare HPOS compatibility.
+ */
+function anypay_wc_declare_hpos_compatibility() {
+	if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
+		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', __FILE__, true );
 	}
-
-    /**
-	 * Processes and saves options.
-	 * If there is an error thrown, will continue to save and validate fields, but will leave the erroring field out.
-	 *
-	 * @return bool was anything saved?
-	 **/
-     function save_anypay_settings() {
-
-      $my_string = 'Save Settings';
-      do_action( 'php_console_log', $my_string );
-
-      $anypay_settings = $this->get_option('woocommerce_anypay_settings');
-
-      if (!$anypay_settings) {
-        $anypay_settings = array();
-      }
-
-      $api_key =  esc_attr($_POST['woocommerce_wc_gateway_anypay_api_key']);
-      echo '<script>console.log("API key: ' . $api_key . '")</script>';
-
-      $anypay_settings['api_key'] = $api_key;
-
-      $this->update_option('woocommerce_anypay_settings', $anypay_settings);
-    }
-
-    /**
-	 * Initialise Gateway Settings Form Fields.
-     */
-	function init_form_fields() {
-     $this->form_fields = array(
-        'api_key' => array(
-        'title' => 'Anypay API key',
-        'type' => 'text',
-        'description' => 'All payments will be sent to the coin addresses you set on your Anypay account. No
-        account? <a target="_blank" href="https://anypayx.com/auth/register/">Register for free</a>',
-        'default' => ''
-        ),
-	  );
-     }
-
-     public function payment_fields() {
-       $anypay_settings = $this->get_option('woocommerce_anypay_settings');
-
-       try {
-         $coins = $anypay_settings['coins'];
-
-         echo '<script>console.log("Coins: ' . esc_attr( $anypay_settings['coins'] ) . '")</script>';
-
-         //echo '<p class="pwe-eth-pricing-note"><strong>';
-
-         //printf( __( 'Payment available in %s', implode(', ', $coins) ), $response );
-
-         //echo '</p></strong>';
-        } catch ( \Exception $e ) {
-        echo '<div class="woocommerce-NoticeGroup woocommerce-NoticeGroup-checkout">';
-        echo '<ul class="woocommerce-error">';
-        echo '<li>';
-        _e(
-            'Unable to provide an order value in BSV at this time.',
-            'anypay'
-        );
-        echo '</li>';
-        echo '</ul>';
-        echo '</div>';
-        }
-    }
-
-    function process_payment( $order_id ) {
-      global $woocommerce;
-
-      $anypay_settings = $this->get_option('woocommerce_anypay_settings');
-
-      $order = new WC_Order( $order_id );
-
-      $api_key = esc_attr( $anypay_settings['api_key'] );
-
-      $args = array(
-        'body' => array(
-        'amount' =>(float) $order->get_total(),
-        'redirect_url' => $this->get_return_url( $order ),
-        'webhook_url' => home_url('/?wc-api=wc_gateway_anypay'),
-        'external_id' => $order->get_id(),
-        'wordpress_site_url' => get_site_url()
-      ),
-      'headers' => array(
-        'Authorization' => 'Basic ' . base64_encode( $api_key . ':'),
-        'Content-Type' => 'application/x-www-form-urlencoded'
-        )
-      );
-
-      $url = 'https://api.anypayx.com/invoices';
-
-      $result = wp_remote_post( $url, $args );
-
-      if ($result['response']['code'] === 200 ) {
-        // Mark as on-hold (awaiting the bitcoin payment)
-        $order->update_status('pending-payment', __( 'Awaiting bitcoin payment', 'woocommerce' ));
-
-        // Remove cart
-        $woocommerce->cart->empty_cart();
-
-        $body = json_decode($result['body']);
-        $success = $body->success;
-        $invoice = $body->invoice;
-
-        if ($success) {
-          $safe_status = sanitize_text_field($invoice->status);
-          $safe_uid = sanitize_text_field($invoice->uid);
-
-          $safe_account_id = intval($invoice->account_id);
-
-          $safe_amount = floatval($invoice->amount);
-
-          $safe_currency = sanitize_text_field($invoice->currency);
-
-          $safe_denomination_currency = sanitize_text_field($invoice->denomination_currency);
-
-          $this->anypay_createInvoice( $order->get_id(), $safe_uid, $safe_account_id, $safe_amount, $safe_currency, $safe_status, $safe_denomination_currency);
-
-          return array(
-           'result'   => 'success',
-           'redirect' => 'https://anypayx.com/i/' . $safe_uid
-          );
-        }
-      }
-    }
-
-    public function anypay_createInvoice($order_id, $uid, $account_id, $amount, $currency, $status, $denomination) {
-     global $wpdb;
-
-     $invoice_table = $wpdb->prefix . 'woocommerce_anypay_invoices';
-
-     if (!is_null($order_id)) {
-       $order_id = esc_sql($order_id);
-     }
-
-     if (!is_null($uid)) {
-       $uid = esc_sql($uid);
-     }
-
-     if(!is_null($account_id)){
-       $account_id = esc_sql($account_id);
-     }
-
-     if(!is_null($amount)) {
-       $amount = esc_sql($amount);
-     }
-
-     if(!is_null($currency)) {
-       $currency = esc_sql($currency);
-     }
-
-     if (!is_null($status)){
-       $status = esc_sql($status);
-     }
-
-     if (!is_null($denomination)) {
-       $denomination = esc_sql($denomination);
-     }
-
-     return $wpdb->insert($invoice_table, array(
-       'uid' => $uid,
-       'account_id' => $account_id,
-       'status' => $status,
-       'order_id' => $order_id,
-       'amount' => $amount,
-       'denomination' => $denomination,
-       'currency' => $currency));
-    }
-
-    public function anypay_updateInvoice($where_uid, $hash, $status, $amount_paid, $output_hash) {
-     global $wpdb;
-
-     $invoices_table = $wpdb->prefix . 'woocommerce_anypay_invoices';
-     if (!is_null($hash)) {
-       $hash = esc_sql($hash);
-     }
-
-     if (!is_null($where_uid)) {
-       $where_uid = esc_sql($where_uid);
-     }
-
-     if (!is_null($status)) {
-       $status = esc_sql($status);
-     }
-
-     if (!is_null($amount_paid)) {
-       $amount_paid = esc_sql($amount_paid);
-     }
-
-     if (!is_null($output_hash)) {
-       $output_hash = esc_sql($output_hash);
-     }
-
-     $update_query = array(
-       'hash' => $hash,
-       'status' => $status,
-       'amount_paid' => $amount_paid,
-       'output_hash' => $output_hash
-     );
-
-     $where = array(
-       'uid' => $where_uid
-     );
-
-     return $wpdb->update($invoices_table, $update_query, $where);
-   }
-  }
 }
+add_action( 'before_woocommerce_init', 'anypay_wc_declare_hpos_compatibility' );
+
+/**
+ * Install database table on activation.
+ */
+function anypay_wc_install() {
+	global $wpdb;
+
+	$invoice_table   = $wpdb->prefix . 'woocommerce_anypay_invoices';
+	$charset_collate = $wpdb->get_charset_collate();
+
+	$sql = "CREATE TABLE $invoice_table (
+		id mediumint(9) NOT NULL AUTO_INCREMENT,
+		order_id bigint(20) NOT NULL,
+		uid varchar(255) NOT NULL,
+		account_id bigint(20) NOT NULL,
+		amount decimal(20,8) NOT NULL,
+		currency varchar(10) NOT NULL,
+		status varchar(50) NOT NULL,
+		hash varchar(255) DEFAULT NULL,
+		output_hash varchar(255) DEFAULT NULL,
+		amount_paid decimal(20,8) DEFAULT NULL,
+		denomination varchar(10) NOT NULL,
+		created_at datetime DEFAULT CURRENT_TIMESTAMP,
+		updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+		PRIMARY KEY (id),
+		KEY order_id (order_id),
+		KEY uid (uid(191))
+	) $charset_collate;";
+
+	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+	dbDelta( $sql );
+
+	add_option( 'anypay_wc_db_version', ANYPAY_WC_DB_VERSION );
+	add_option( 'anypay_wc_version', ANYPAY_WC_VERSION );
+}
+register_activation_hook( __FILE__, 'anypay_wc_install' );
+
+/**
+ * Initialize Anypay payment gateway.
+ */
+function anypay_wc_init_gateway_class() {
+	/**
+	 * Anypay Payment Gateway class.
+	 */
+	class WC_Gateway_Anypay extends WC_Payment_Gateway {
+
+		/**
+		 * Constructor.
+		 */
+		public function __construct() {
+			$this->id                 = 'wc_gateway_anypay';
+			$this->icon               = esc_url( plugins_url( 'anypay_logo.png', __FILE__ ) );
+			$this->has_fields         = false;
+			$this->method_title       = __( 'Anypay', 'anypay-woocommerce' );
+			$this->method_description = __( 'Accept Bitcoin, Ethereum, and stablecoins via Anypay. Direct wallet-to-wallet payments with instant settlement.', 'anypay-woocommerce' );
+			$this->supports           = array(
+				'products',
+			);
+
+			$this->init_form_fields();
+			$this->init_settings();
+
+			$this->title              = $this->get_option( 'title', __( 'Cryptocurrency (Anypay)', 'anypay-woocommerce' ) );
+			$this->description        = $this->get_option( 'description', __( 'Pay with Bitcoin, Ethereum, or stablecoins (USDC, USDT)', 'anypay-woocommerce' ) );
+			$this->order_button_text  = __( 'Pay with Anypay', 'anypay-woocommerce' );
+
+			add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
+			add_action( 'woocommerce_api_wc_gateway_anypay', array( $this, 'handle_webhook' ) );
+		}
+
+		/**
+		 * Admin options output.
+		 */
+		public function admin_options() {
+			?>
+			<h2><?php echo esc_html( $this->get_method_title() ); ?></h2>
+			<p><?php echo esc_html( $this->get_method_description() ); ?></p>
+			<table class="form-table">
+				<?php $this->generate_settings_html(); ?>
+			</table>
+			<?php
+		}
+
+		/**
+		 * Handle webhook callback from Anypay.
+		 */
+		public function handle_webhook() {
+			$raw_post = file_get_contents( 'php://input' );
+			$decoded  = json_decode( $raw_post );
+
+			if ( ! $decoded ) {
+				status_header( 400 );
+				wp_die( 'Invalid JSON', 'Bad Request', array( 'response' => 400 ) );
+			}
+
+			$safe_status = isset( $decoded->status ) ? sanitize_text_field( wp_unslash( $decoded->status ) ) : '';
+			$safe_uid    = isset( $decoded->uid ) ? sanitize_text_field( wp_unslash( $decoded->uid ) ) : '';
+
+			if ( strlen( $safe_uid ) > 255 ) {
+				$safe_uid = substr( $safe_uid, 0, 255 );
+			}
+
+			$safe_hash         = isset( $decoded->hash ) ? sanitize_text_field( wp_unslash( $decoded->hash ) ) : '';
+			$safe_output_hash  = isset( $decoded->output_hash ) ? sanitize_text_field( wp_unslash( $decoded->output_hash ) ) : '';
+			$safe_amount_paid  = isset( $decoded->invoice_amount_paid ) ? floatval( $decoded->invoice_amount_paid ) : 0;
+			$safe_external_id  = isset( $decoded->external_id ) ? absint( $decoded->external_id ) : 0;
+
+			if ( ! $safe_external_id || ! $safe_uid ) {
+				status_header( 400 );
+				wp_die( 'Missing required fields', 'Bad Request', array( 'response' => 400 ) );
+			}
+
+			$order = wc_get_order( $safe_external_id );
+
+			if ( ! $order ) {
+				status_header( 404 );
+				wp_die( 'Order not found', 'Not Found', array( 'response' => 404 ) );
+			}
+
+			if ( 'paid' === $safe_status && ! $order->is_paid() ) {
+				$order->add_order_note(
+					sprintf(
+						/* translators: 1: Invoice UID, 2: Transaction hash */
+						__( 'Anypay payment received. Invoice: %1$s, Hash: %2$s', 'anypay-woocommerce' ),
+						$safe_uid,
+						$safe_hash
+					)
+				);
+				$order->payment_complete( $safe_uid );
+			}
+
+			$this->update_invoice_record( $safe_uid, $safe_hash, $safe_status, $safe_amount_paid, $safe_output_hash );
+
+			status_header( 200 );
+			wp_die( 'OK', 'OK', array( 'response' => 200 ) );
+		}
+
+		/**
+		 * Initialize form fields.
+		 */
+		public function init_form_fields() {
+			$this->form_fields = array(
+				'enabled'     => array(
+					'title'   => __( 'Enable/Disable', 'anypay-woocommerce' ),
+					'type'    => 'checkbox',
+					'label'   => __( 'Enable Anypay payment gateway', 'anypay-woocommerce' ),
+					'default' => 'no',
+				),
+				'title'       => array(
+					'title'       => __( 'Title', 'anypay-woocommerce' ),
+					'type'        => 'text',
+					'description' => __( 'Payment method title shown to customers at checkout.', 'anypay-woocommerce' ),
+					'default'     => __( 'Cryptocurrency (Anypay)', 'anypay-woocommerce' ),
+					'desc_tip'    => true,
+				),
+				'description' => array(
+					'title'       => __( 'Description', 'anypay-woocommerce' ),
+					'type'        => 'textarea',
+					'description' => __( 'Payment method description shown to customers at checkout.', 'anypay-woocommerce' ),
+					'default'     => __( 'Pay with Bitcoin, Ethereum, or stablecoins (USDC, USDT)', 'anypay-woocommerce' ),
+					'desc_tip'    => true,
+				),
+				'api_key'     => array(
+					'title'       => __( 'Anypay API Key', 'anypay-woocommerce' ),
+					'type'        => 'password',
+					/* translators: 1: Registration URL */
+					'description' => sprintf( __( 'Get your API key from your Anypay account. No account? <a target="_blank" href="%s">Register for free</a>', 'anypay-woocommerce' ), 'https://anypayx.com/auth/register/' ),
+					'default'     => '',
+				),
+			);
+		}
+
+		/**
+		 * Display payment fields on checkout.
+		 */
+		public function payment_fields() {
+			if ( $this->description ) {
+				echo '<p>' . wp_kses_post( wpautop( wptexturize( $this->description ) ) ) . '</p>';
+			}
+		}
+
+		/**
+		 * Process payment.
+		 *
+		 * @param int $order_id Order ID.
+		 * @return array
+		 */
+		public function process_payment( $order_id ) {
+			$order   = wc_get_order( $order_id );
+			$api_key = $this->get_option( 'api_key' );
+
+			if ( empty( $api_key ) ) {
+				wc_add_notice( __( 'Anypay API key is not configured. Please contact the store administrator.', 'anypay-woocommerce' ), 'error' );
+				return array(
+					'result' => 'failure',
+				);
+			}
+
+			$args = array(
+				'body'    => array(
+					'amount'              => (float) $order->get_total(),
+					'redirect_url'        => $this->get_return_url( $order ),
+					'webhook_url'         => WC()->api_request_url( 'wc_gateway_anypay' ),
+					'external_id'         => $order->get_id(),
+					'wordpress_site_url'  => get_site_url(),
+				),
+				'headers' => array(
+					'Authorization' => 'Basic ' . base64_encode( $api_key . ':' ),
+					'Content-Type'  => 'application/x-www-form-urlencoded',
+				),
+				'timeout' => 30,
+			);
+
+			$url    = 'https://api.anypayx.com/invoices';
+			$result = wp_remote_post( $url, $args );
+
+			if ( is_wp_error( $result ) ) {
+				$order->add_order_note(
+					sprintf(
+						/* translators: %s: Error message */
+						__( 'Anypay API error: %s', 'anypay-woocommerce' ),
+						$result->get_error_message()
+					)
+				);
+				wc_add_notice( __( 'Payment processing error. Please try again or contact support.', 'anypay-woocommerce' ), 'error' );
+				return array(
+					'result' => 'failure',
+				);
+			}
+
+			$response_code = wp_remote_retrieve_response_code( $result );
+			$body          = json_decode( wp_remote_retrieve_body( $result ) );
+
+			if ( 200 !== $response_code || ! isset( $body->success ) || ! $body->success ) {
+				$error_message = isset( $body->error ) ? $body->error : __( 'Unknown error', 'anypay-woocommerce' );
+				$order->add_order_note(
+					sprintf(
+						/* translators: %s: Error message */
+						__( 'Anypay invoice creation failed: %s', 'anypay-woocommerce' ),
+						$error_message
+					)
+				);
+				wc_add_notice( __( 'Unable to create payment invoice. Please try again or contact support.', 'anypay-woocommerce' ), 'error' );
+				return array(
+					'result' => 'failure',
+				);
+			}
+
+			$invoice = $body->invoice;
+
+			$safe_status      = isset( $invoice->status ) ? sanitize_text_field( $invoice->status ) : '';
+			$safe_uid         = isset( $invoice->uid ) ? sanitize_text_field( $invoice->uid ) : '';
+			$safe_account_id  = isset( $invoice->account_id ) ? absint( $invoice->account_id ) : 0;
+			$safe_amount      = isset( $invoice->amount ) ? floatval( $invoice->amount ) : 0;
+			$safe_currency    = isset( $invoice->currency ) ? sanitize_text_field( $invoice->currency ) : '';
+			$safe_denomination = isset( $invoice->denomination_currency ) ? sanitize_text_field( $invoice->denomination_currency ) : '';
+
+			$this->create_invoice_record( $order->get_id(), $safe_uid, $safe_account_id, $safe_amount, $safe_currency, $safe_status, $safe_denomination );
+
+			$order->update_status( 'pending', __( 'Awaiting cryptocurrency payment via Anypay', 'anypay-woocommerce' ) );
+			WC()->cart->empty_cart();
+
+			return array(
+				'result'   => 'success',
+				'redirect' => 'https://anypayx.com/i/' . rawurlencode( $safe_uid ),
+			);
+		}
+
+		/**
+		 * Create invoice record in database.
+		 *
+		 * @param int    $order_id Order ID.
+		 * @param string $uid Invoice UID.
+		 * @param int    $account_id Account ID.
+		 * @param float  $amount Amount.
+		 * @param string $currency Currency.
+		 * @param string $status Status.
+		 * @param string $denomination Denomination.
+		 * @return int|false
+		 */
+		private function create_invoice_record( $order_id, $uid, $account_id, $amount, $currency, $status, $denomination ) {
+			global $wpdb;
+
+			$invoice_table = $wpdb->prefix . 'woocommerce_anypay_invoices';
+
+			return $wpdb->insert(
+				$invoice_table,
+				array(
+					'order_id'     => $order_id,
+					'uid'          => $uid,
+					'account_id'   => $account_id,
+					'amount'       => $amount,
+					'currency'     => $currency,
+					'status'       => $status,
+					'denomination' => $denomination,
+				),
+				array(
+					'%d',
+					'%s',
+					'%d',
+					'%f',
+					'%s',
+					'%s',
+					'%s',
+				)
+			);
+		}
+
+		/**
+		 * Update invoice record in database.
+		 *
+		 * @param string $uid Invoice UID.
+		 * @param string $hash Transaction hash.
+		 * @param string $status Status.
+		 * @param float  $amount_paid Amount paid.
+		 * @param string $output_hash Output hash.
+		 * @return int|false
+		 */
+		private function update_invoice_record( $uid, $hash, $status, $amount_paid, $output_hash ) {
+			global $wpdb;
+
+			$invoices_table = $wpdb->prefix . 'woocommerce_anypay_invoices';
+
+			return $wpdb->update(
+				$invoices_table,
+				array(
+					'hash'        => $hash,
+					'status'      => $status,
+					'amount_paid' => $amount_paid,
+					'output_hash' => $output_hash,
+				),
+				array(
+					'uid' => $uid,
+				),
+				array(
+					'%s',
+					'%s',
+					'%f',
+					'%s',
+				),
+				array(
+					'%s',
+				)
+			);
+		}
+	}
+}
+add_action( 'plugins_loaded', 'anypay_wc_init_gateway_class' );
+
+/**
+ * Register WooCommerce Blocks integration.
+ */
+function anypay_wc_register_blocks_support() {
+	if ( class_exists( 'Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType' ) ) {
+		require_once ANYPAY_WC_PLUGIN_DIR . 'includes/class-wc-anypay-blocks-support.php';
+		add_action(
+			'woocommerce_blocks_payment_method_type_registration',
+			function( Automattic\WooCommerce\Blocks\Payments\PaymentMethodRegistry $payment_method_registry ) {
+				$payment_method_registry->register( new WC_Anypay_Blocks_Support() );
+			}
+		);
+	}
+}
+add_action( 'woocommerce_blocks_loaded', 'anypay_wc_register_blocks_support' );

@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [ master, 'cursor/**' ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  lint-php:
+    name: PHP Lint
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['7.4', '8.0', '8.1', '8.2', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+
+      - name: Lint PHP files
+        run: |
+          find trunk -name "*.php" -print0 | xargs -0 -n1 php -l
+
+  phpcs:
+    name: PHPCS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.0'
+          tools: cs2pr
+
+      - name: Install dependencies
+        run: |
+          composer require --dev wp-coding-standards/wpcs:"^3.0"
+          composer require --dev phpcompatibility/phpcompatibility-wp:"*"
+          composer require --dev woocommerce/woocommerce-sniffs
+
+      - name: Configure PHPCS
+        run: |
+          vendor/bin/phpcs --config-set installed_paths vendor/wp-coding-standards/wpcs,vendor/phpcompatibility/phpcompatibility-wp,vendor/woocommerce/woocommerce-sniffs
+
+      - name: Run PHPCS
+        run: |
+          vendor/bin/phpcs --standard=WordPress-Extra --ignore=*/vendor/*,*/node_modules/*,*/build/* trunk || true
+          vendor/bin/phpcs --standard=PHPCompatibility --runtime-set testVersion 7.4- --ignore=*/vendor/*,*/node_modules/*,*/build/* trunk
+
+  plugin-check:
+    name: WordPress Plugin Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.0'
+
+      - name: Install WordPress and Plugin Check
+        run: |
+          # Download WordPress
+          wget -q https://wordpress.org/latest.tar.gz
+          tar -xzf latest.tar.gz
+          rm latest.tar.gz
+
+          # Set up WordPress
+          cd wordpress
+          php -r "copy('wp-config-sample.php', 'wp-config.php');"
+          sed -i "s/database_name_here/wordpress/g" wp-config.php
+          sed -i "s/username_here/root/g" wp-config.php
+          sed -i "s/password_here//g" wp-config.php
+
+          # Copy plugin to WordPress plugins directory
+          mkdir -p wp-content/plugins/anypay-woocommerce
+          cp -r ../trunk/* wp-content/plugins/anypay-woocommerce/
+
+          # Install WP-CLI
+          curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+          chmod +x wp-cli.phar
+
+          # Install Plugin Check plugin
+          ./wp-cli.phar plugin install plugin-check --activate --allow-root --path=.
+
+          # Run Plugin Check
+          ./wp-cli.phar plugin-check run anypay-woocommerce --format=json --allow-root --path=. || echo "Plugin check completed with warnings"
+
+  build-blocks:
+    name: Build WooCommerce Blocks JS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: trunk/package.json
+
+      - name: Install dependencies
+        working-directory: trunk
+        run: npm ci
+
+      - name: Build blocks
+        working-directory: trunk
+        run: npm run build
+
+      - name: Check build artifacts
+        working-directory: trunk
+        run: |
+          if [ ! -f "build/index.js" ]; then
+            echo "Error: build/index.js not found"
+            exit 1
+          fi
+          if [ ! -f "build/index.asset.php" ]; then
+            echo "Error: build/index.asset.php not found"
+            exit 1
+          fi
+          echo "Build artifacts verified"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifacts
+          path: trunk/build/
