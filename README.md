@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://www.anypayx.com"><img src="https://img.shields.io/badge/Anypay-Bitcoin%20%26%20Stablecoin%20Payments-00AB55?style=for-the-badge&labelColor=161C24" alt="Anypay" /></a>
-  <a href="https://wordpress.org/plugins/anypay-woocommerce/"><img src="https://img.shields.io/wordpress/plugin/v/anypay-woocommerce?style=for-the-badge&logo=wordpress&logoColor=white&labelColor=161C24" alt="WordPress Plugin" /></a>
-  <a href="https://wordpress.org/plugins/anypay-woocommerce/"><img src="https://img.shields.io/wordpress/plugin/dt/anypay-woocommerce?style=for-the-badge&logo=wordpress&logoColor=white&labelColor=161C24" alt="Downloads" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv2%2B-00AB55?style=for-the-badge&labelColor=161C24" alt="License" /></a>
+  <a href="https://www.anypayx.com"><img src="https://img.shields.io/badge/Anypay-Bitcoin%20%26%20Stablecoin%20Payments-0077C0?style=for-the-badge&labelColor=161616" alt="Anypay" /></a>
+  <a href="https://wordpress.org/plugins/anypay-woocommerce/"><img src="https://img.shields.io/wordpress/plugin/v/anypay-woocommerce?style=for-the-badge&logo=wordpress&logoColor=white&labelColor=161616" alt="WordPress Plugin" /></a>
+  <a href="https://wordpress.org/plugins/anypay-woocommerce/"><img src="https://img.shields.io/wordpress/plugin/dt/anypay-woocommerce?style=for-the-badge&logo=wordpress&logoColor=white&labelColor=161616" alt="Downloads" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv2%2B-0077C0?style=for-the-badge&labelColor=161616" alt="License" /></a>
 </p>
 
 <p align="center">
@@ -188,6 +188,6 @@ An unmerged May 2020 experiment from the demo environment (account-email registr
 ---
 
 <p align="center">
-  <a href="https://www.anypayx.com"><img src="https://raw.githubusercontent.com/anypay/anypayx.com/master/public/logo/logo_single.svg" alt="Anypay" width="56" /></a><br/>
+  <a href="https://www.anypayx.com"><img src="docs/assets/logo.svg" alt="Anypay" width="56" /></a><br/>
   <sub>Bitcoin & Stablecoin Payments For Business · <a href="https://www.anypayx.com">anypayx.com</a> · <a href="https://x.com/xanypay">@xanypay</a></sub>
 </p>
