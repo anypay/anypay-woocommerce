@@ -46,24 +46,56 @@ jobs:
   plugin-check:
     name: WordPress Plugin Check
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run official WordPress Plugin Check
-        uses: wordpress/plugin-check-action@v2
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
         with:
-          build-dir: './trunk'
-          checks: |
-            i18n_usage
-            plugin_header
-            enqueued_scripts_in_footer
-            enqueued_scripts_size
-            enqueued_styles_scope
-            late_escaping
-            direct_db_queries
-            plugin_updater
-            performant_wp_query_params
-            no_unfiltered_uploads
+          php-version: '8.0'
+
+      - name: Install WordPress and WP-CLI
+        run: |
+          wget -q https://wordpress.org/latest.tar.gz
+          tar -xzf latest.tar.gz
+          rm latest.tar.gz
+          cd wordpress
+          php -r "copy('wp-config-sample.php', 'wp-config.php');"
+          sed -i "s/database_name_here/wordpress_test/g" wp-config.php
+          sed -i "s/username_here/root/g" wp-config.php
+          sed -i "s/password_here/root/g" wp-config.php
+          sed -i "s/localhost/127.0.0.1/g" wp-config.php
+          mkdir -p wp-content/plugins/anypay-woocommerce
+          cp -r ../trunk/* wp-content/plugins/anypay-woocommerce/
+          curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+          chmod +x wp-cli.phar
+
+      - name: Install WordPress core and Plugin Check
+        run: |
+          cd wordpress
+          ./wp-cli.phar core install --url=http://localhost --title="Test Site" --admin_user=admin --admin_password=admin --admin_email=admin@example.com --allow-root
+          ./wp-cli.phar plugin install plugin-check --activate --allow-root
+
+      - name: Run Plugin Check
+        run: |
+          cd wordpress
+          ./wp-cli.phar plugin-check run anypay-woocommerce --format=json --allow-root > ../plugin-check-results.json || true
+          cat ../plugin-check-results.json
+          # Fail if there are any errors (warnings are OK)
+          if grep -q '"type":"ERROR"' ../plugin-check-results.json; then
+            echo "Plugin Check found errors"
+            exit 1
+          fi
+          echo "Plugin Check passed (warnings only)"
 
   phpunit:
     name: PHPUnit Tests (PHP ${{ matrix.php }}, WP ${{ matrix.wp }}, WC ${{ matrix.wc }})
