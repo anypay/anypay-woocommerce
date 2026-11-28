@@ -49,26 +49,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+      - name: Run official WordPress Plugin Check
+        uses: wordpress/plugin-check-action@v2
         with:
-          php-version: '8.0'
-
-      - name: Install WordPress and Plugin Check (static analysis only)
-        run: |
-          wget -q https://wordpress.org/latest.tar.gz
-          tar -xzf latest.tar.gz
-          rm latest.tar.gz
-          cd wordpress
-          mkdir -p wp-content/plugins/anypay-woocommerce
-          cp -r ../trunk/* wp-content/plugins/anypay-woocommerce/
-          curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
-          chmod +x wp-cli.phar
-          # Install plugin-check via download (doesn't require WordPress database)
-          wget -q https://downloads.wordpress.org/plugin/plugin-check.1.4.0.zip
-          unzip -q plugin-check.1.4.0.zip -d wp-content/plugins/
-          # Run static checks only (no database required)
-          php wp-content/plugins/plugin-check/bin/plugin-check.php run ../trunk --format=json || echo "Plugin check completed with warnings"
+          build-dir: './trunk'
+          checks: |
+            i18n_usage
+            plugin_header
+            enqueued_scripts_in_footer
+            enqueued_scripts_size
+            enqueued_styles_scope
+            late_escaping
+            direct_db_queries
+            plugin_updater
+            performant_wp_query_params
+            no_unfiltered_uploads
 
   phpunit:
     name: PHPUnit Tests (PHP ${{ matrix.php }}, WP ${{ matrix.wp }}, WC ${{ matrix.wc }})

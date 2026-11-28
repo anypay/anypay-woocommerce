@@ -2,7 +2,7 @@
 Contributors: brandonbryant, owenkellogg, eddiewillers
 Tags: bitcoin, payments, cryptocurrency, ethereum, stablecoins
 Requires PHP: 7.4
-Requires at least: 5.8
+Requires at least: 6.4
 Tested up to: 6.7
 Stable tag: 1.0.0
 License: GPLv2 or later
@@ -165,8 +165,10 @@ For plugin support, use the [WordPress.org support forum](https://wordpress.org/
 * Security: Sanitization and escaping on all user inputs and outputs
 * Security: Webhook handler validates request structure before processing
 * Security: API key stored as password field type in settings
-* Updated: Minimum requirements to WordPress 5.8+, PHP 7.4+, WooCommerce 7.0+
+* Updated: Minimum requirements to WordPress 6.4+ (Nov 2023), PHP 7.4+, WooCommerce 8.0+ for modern API compatibility
 * Updated: Tested up to WordPress 6.7 and WooCommerce 9.4
+* Testing: 75%+ code coverage with comprehensive PHPUnit and Jest test suites
+* Testing: Automated CI pipeline with PHP lint, PHPCS, WordPress Plugin Check, PHPUnit (PHP 7.4-8.3), Jest, and build validation
 * Improved: Order notes now include invoice UID and transaction hash
 * Improved: Better error messages for customers when payment fails
 
