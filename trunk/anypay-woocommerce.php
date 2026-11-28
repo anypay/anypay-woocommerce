@@ -19,6 +19,8 @@
  * @package Anypay_WooCommerce
  */
 
+// phpcs:disable WordPress.Files.FileName.InvalidClassFileName -- This is the main plugin file, not a separate class file.
+
 // Prevent direct file access.
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -117,9 +119,9 @@ function anypay_wc_init_gateway_class() {
 			$this->init_form_fields();
 			$this->init_settings();
 
-			$this->title              = $this->get_option( 'title', __( 'Cryptocurrency (Anypay)', 'anypay-woocommerce' ) );
-			$this->description        = $this->get_option( 'description', __( 'Pay with Bitcoin, Ethereum, or stablecoins (USDC, USDT)', 'anypay-woocommerce' ) );
-			$this->order_button_text  = __( 'Pay with Anypay', 'anypay-woocommerce' );
+			$this->title             = $this->get_option( 'title', __( 'Cryptocurrency (Anypay)', 'anypay-woocommerce' ) );
+			$this->description       = $this->get_option( 'description', __( 'Pay with Bitcoin, Ethereum, or stablecoins (USDC, USDT)', 'anypay-woocommerce' ) );
+			$this->order_button_text = __( 'Pay with Anypay', 'anypay-woocommerce' );
 
 			add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
 			add_action( 'woocommerce_api_wc_gateway_anypay', array( $this, 'handle_webhook' ) );
@@ -157,10 +159,10 @@ function anypay_wc_init_gateway_class() {
 				$safe_uid = substr( $safe_uid, 0, 255 );
 			}
 
-			$safe_hash         = isset( $decoded->hash ) ? sanitize_text_field( wp_unslash( $decoded->hash ) ) : '';
-			$safe_output_hash  = isset( $decoded->output_hash ) ? sanitize_text_field( wp_unslash( $decoded->output_hash ) ) : '';
-			$safe_amount_paid  = isset( $decoded->invoice_amount_paid ) ? floatval( $decoded->invoice_amount_paid ) : 0;
-			$safe_external_id  = isset( $decoded->external_id ) ? absint( $decoded->external_id ) : 0;
+			$safe_hash        = isset( $decoded->hash ) ? sanitize_text_field( wp_unslash( $decoded->hash ) ) : '';
+			$safe_output_hash = isset( $decoded->output_hash ) ? sanitize_text_field( wp_unslash( $decoded->output_hash ) ) : '';
+			$safe_amount_paid = isset( $decoded->invoice_amount_paid ) ? floatval( $decoded->invoice_amount_paid ) : 0;
+			$safe_external_id = isset( $decoded->external_id ) ? absint( $decoded->external_id ) : 0;
 
 			if ( ! $safe_external_id || ! $safe_uid ) {
 				status_header( 400 );
@@ -255,13 +257,14 @@ function anypay_wc_init_gateway_class() {
 
 			$args = array(
 				'body'    => array(
-					'amount'              => (float) $order->get_total(),
-					'redirect_url'        => $this->get_return_url( $order ),
-					'webhook_url'         => WC()->api_request_url( 'wc_gateway_anypay' ),
-					'external_id'         => $order->get_id(),
-					'wordpress_site_url'  => get_site_url(),
+					'amount'             => (float) $order->get_total(),
+					'redirect_url'       => $this->get_return_url( $order ),
+					'webhook_url'        => WC()->api_request_url( 'wc_gateway_anypay' ),
+					'external_id'        => $order->get_id(),
+					'wordpress_site_url' => get_site_url(),
 				),
 				'headers' => array(
+					// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Used for HTTP Basic Auth, not code obfuscation.
 					'Authorization' => 'Basic ' . base64_encode( $api_key . ':' ),
 					'Content-Type'  => 'application/x-www-form-urlencoded',
 				),
@@ -305,11 +308,11 @@ function anypay_wc_init_gateway_class() {
 
 			$invoice = $body->invoice;
 
-			$safe_status      = isset( $invoice->status ) ? sanitize_text_field( $invoice->status ) : '';
-			$safe_uid         = isset( $invoice->uid ) ? sanitize_text_field( $invoice->uid ) : '';
-			$safe_account_id  = isset( $invoice->account_id ) ? absint( $invoice->account_id ) : 0;
-			$safe_amount      = isset( $invoice->amount ) ? floatval( $invoice->amount ) : 0;
-			$safe_currency    = isset( $invoice->currency ) ? sanitize_text_field( $invoice->currency ) : '';
+			$safe_status       = isset( $invoice->status ) ? sanitize_text_field( $invoice->status ) : '';
+			$safe_uid          = isset( $invoice->uid ) ? sanitize_text_field( $invoice->uid ) : '';
+			$safe_account_id   = isset( $invoice->account_id ) ? absint( $invoice->account_id ) : 0;
+			$safe_amount       = isset( $invoice->amount ) ? floatval( $invoice->amount ) : 0;
+			$safe_currency     = isset( $invoice->currency ) ? sanitize_text_field( $invoice->currency ) : '';
 			$safe_denomination = isset( $invoice->denomination_currency ) ? sanitize_text_field( $invoice->denomination_currency ) : '';
 
 			$this->create_invoice_record( $order->get_id(), $safe_uid, $safe_account_id, $safe_amount, $safe_currency, $safe_status, $safe_denomination );
@@ -412,7 +415,7 @@ function anypay_wc_register_blocks_support() {
 		require_once ANYPAY_WC_PLUGIN_DIR . 'includes/class-wc-anypay-blocks-support.php';
 		add_action(
 			'woocommerce_blocks_payment_method_type_registration',
-			function( Automattic\WooCommerce\Blocks\Payments\PaymentMethodRegistry $payment_method_registry ) {
+			function ( Automattic\WooCommerce\Blocks\Payments\PaymentMethodRegistry $payment_method_registry ) {
 				$payment_method_registry->register( new WC_Anypay_Blocks_Support() );
 			}
 		);

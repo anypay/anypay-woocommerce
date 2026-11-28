@@ -5,7 +5,9 @@
 	"private": true,
 	"scripts": {
 		"build": "wp-scripts build",
-		"start": "wp-scripts start"
+		"start": "wp-scripts start",
+		"test": "wp-scripts test-unit-js --config=jest.config.js",
+		"test:watch": "wp-scripts test-unit-js --watch"
 	},
 	"keywords": [
 		"bitcoin",

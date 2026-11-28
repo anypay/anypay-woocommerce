@@ -32,8 +32,8 @@ final class WC_Anypay_Blocks_Support extends AbstractPaymentMethodType {
 	 * @return boolean
 	 */
 	public function is_active() {
-		$payment_gateways_class   = WC()->payment_gateways();
-		$payment_gateways         = $payment_gateways_class->payment_gateways();
+		$payment_gateways_class = WC()->payment_gateways();
+		$payment_gateways       = $payment_gateways_class->payment_gateways();
 
 		return isset( $payment_gateways['wc_gateway_anypay'] ) && 'yes' === $payment_gateways['wc_gateway_anypay']->enabled;
 	}

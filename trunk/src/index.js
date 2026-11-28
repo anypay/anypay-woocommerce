@@ -6,7 +6,7 @@ import { createElement } from '@wordpress/element';
 import { decodeEntities } from '@wordpress/html-entities';
 
 const { registerPaymentMethod } = window.wc.wcBlocksRegistry;
-const { getSetting } = window.wc.wcSettings;
+const { getSetting }            = window.wc.wcSettings;
 
 const settings = getSetting( 'wc_gateway_anypay_data', {} );
 
@@ -18,7 +18,7 @@ const Content = () => {
 	return decodeEntities( settings.description || '' );
 };
 
-const Label = ( props ) => {
+const Label                      = ( props ) => {
 	const { PaymentMethodLabel } = props.components;
 	return createElement( PaymentMethodLabel, { text: defaultLabel } );
 };

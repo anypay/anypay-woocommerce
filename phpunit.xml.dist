@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<phpunit
+	bootstrap="tests/bootstrap.php"
+	backupGlobals="false"
+	colors="true"
+	convertErrorsToExceptions="true"
+	convertNoticesToExceptions="true"
+	convertWarningsToExceptions="true"
+	>
+	<testsuites>
+		<testsuite name="Anypay WooCommerce Test Suite">
+			<directory suffix=".php">./tests</directory>
+		</testsuite>
+	</testsuites>
+	<coverage
+		includeUncoveredFiles="true"
+		processUncoveredFiles="true"
+		pathCoverage="false"
+		ignoreDeprecatedCodeUnits="true"
+		disableCodeCoverageIgnore="true">
+		<include>
+			<directory suffix=".php">./trunk</directory>
+		</include>
+		<exclude>
+			<directory>./trunk/vendor</directory>
+			<directory>./trunk/node_modules</directory>
+			<directory>./trunk/build</directory>
+		</exclude>
+		<report>
+			<clover outputFile="coverage/clover.xml"/>
+			<html outputDirectory="coverage/html"/>
+			<text outputFile="php://stdout" showOnlySummary="false"/>
+		</report>
+	</coverage>
+	<php>
+		<env name="WP_TESTS_DIR" value="/tmp/wordpress-tests-lib"/>
+		<env name="WP_CORE_DIR" value="/tmp/wordpress"/>
+	</php>
+</phpunit>
