@@ -17,6 +17,8 @@
   <a href="https://github.com/anypay">GitHub</a>
 </p>
 
+<p align="center"><strong>Current version: 0.7.0</strong> (June 2023) · API: <code>https://api.anypayx.com</code> · Auth: Anypay API key</p>
+
 ---
 
 ## What It Is & Purpose
@@ -67,13 +69,13 @@ The payment flow has four stages:
 - WordPress 4.0 or higher
 - PHP 5.6 or higher
 - WooCommerce plugin installed and active
-- An [Anypay account](https://www.anypayx.com/auth/signup) with an API key
+- An [Anypay account](https://anypayx.com/auth/register/) with an API key
 
 ### Installation
 
 1. **Download the plugin:**
-   - From WordPress.org: [https://wordpress.org/plugins/anypay-woocommerce/](https://wordpress.org/plugins/anypay-woocommerce/)
-   - Or manually: Clone this repository into `wp-content/plugins/anypay-woocommerce/`
+   - Install from this repository: clone or copy `trunk/` into `wp-content/plugins/anypay-woocommerce/`
+   - The WordPress.org listing ([anypay-woocommerce](https://wordpress.org/plugins/anypay-woocommerce/)) was closed on December 7, 2023 and is no longer a current install source
 
 2. **Activate the plugin:**
    - In your WordPress admin, navigate to **Plugins → Installed Plugins**
@@ -82,7 +84,7 @@ The payment flow has four stages:
 3. **Configure the payment gateway:**
    - Go to **WooCommerce → Settings → Payments**
    - Enable **Anypay** and click **Manage**
-   - Paste your **Anypay API key** (get yours at [anypayx.com/auth/login](https://www.anypayx.com/auth/login))
+   - Paste your **Anypay API key** (get yours at [anypayx.com/auth/register](https://anypayx.com/auth/register/))
    - Save changes
 
 4. **Test the checkout:**
@@ -95,7 +97,7 @@ The payment flow has four stages:
 
 Your API key authenticates requests to the Anypay Invoice API. To obtain one:
 
-1. Sign up or log in at [https://www.anypayx.com/auth/signup](https://www.anypayx.com/auth/signup)
+1. Sign up or log in at [https://anypayx.com/auth/register/](https://anypayx.com/auth/register/)
 2. Navigate to **Account → API Keys**
 3. Generate a new API key
 4. Copy and paste it into the WooCommerce Anypay settings
@@ -131,7 +133,7 @@ The plugin sanitizes all fields, updates the local invoice table, and calls `$or
 
 This plugin is production-ready, but there are high-leverage improvements that could expand adoption and robustness:
 
-1. **WordPress Plugin Directory optimization** — The current stable tag in `trunk/readme.txt` is `0.6.1`, but the plugin header in `trunk/anypay_woocommerce.php` declares version `0.7.0`. Sync these versions and publish a tagged `0.7.0` release to the WordPress.org SVN repository so users receive update notifications.
+1. **WordPress Plugin Directory optimization** — The plugin header in `trunk/anypay_woocommerce.php` declares `Version: 0.7.0` but still has `Stable Tag: 0.6.1`. `trunk/readme.txt` has no Stable tag field. Sync these to 0.7.0 and, if the WordPress.org listing is reopened, publish a tagged `0.7.0` SVN release so users receive update notifications.
 
 2. **Enhanced webhook security** — Currently, webhooks validate field length and type but do not verify cryptographic signatures. Add HMAC-SHA256 signature verification using a shared webhook secret to prevent spoofed payment confirmations from malicious actors.
 
@@ -167,6 +169,21 @@ This plugin is production-ready, but there are high-leverage improvements that c
 **License:** This plugin is licensed under the GNU General Public License v2.0 or later ([GPLv2+](https://www.gnu.org/licenses/gpl-2.0.html)). You are free to use, modify, and distribute this software under the terms of the GPL.
 
 **Contributors:** [@owenkellogg](https://github.com/owenkellogg), [@brandonbryant](https://github.com/brandonbryant), [@eddiewillers](https://github.com/eddiewillers), [@pshenmic](https://github.com/pshenmic)
+
+## History
+
+This repository is the canonical Anypay WooCommerce payment gateway (**v0.7.0**). It talks to `https://api.anypayx.com` (invoices are created at `POST https://api.anypayx.com/invoices`) and authenticates with an Anypay API key configured under WooCommerce → Settings → Payments → Anypay. Customers are redirected to `https://anypayx.com/i/{uid}` to pay.
+
+Two earlier private repositories were used during 2019–2020 development and are archived. Their git histories are preserved here on `archive/*` branches; those branches were not merged into `master`.
+
+| Predecessor (archived) | Archive branch in this repo |
+| --- | --- |
+| [anypay/woocommerce](https://github.com/anypay/woocommerce) | [`archive/woocommerce-private-master`](https://github.com/anypay/anypay-woocommerce/tree/archive/woocommerce-private-master) |
+| [anypay/woocommerce.anypay.global](https://github.com/anypay/woocommerce.anypay.global) | [`archive/woocommerce-anypay-global-master`](https://github.com/anypay/anypay-woocommerce/tree/archive/woocommerce-anypay-global-master) |
+
+An unmerged May 2020 experiment from the demo environment (account-email registration, v0.2.0) is preserved at [`archive/woocommerce-anypay-global-anypay-account-email`](https://github.com/anypay/anypay-woocommerce/tree/archive/woocommerce-anypay-global-anypay-account-email). That work was carried forward here and later replaced by the v0.7.0 API-key flow.
+
+`anypay/woocommerce` was the 2019 WordPress.org-style plugin package (v1.7.2, `api.anypay.global`). `anypay/woocommerce.anypay.global` was the earlier Docker/WordPress demo environment that contained the same plugin snapshot. Do not use those trees as the product baseline.
 
 ---
 
