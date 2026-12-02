@@ -148,6 +148,11 @@ For plugin support, use the [WordPress.org support forum](https://wordpress.org/
 
 == Changelog ==
 
+= 1.0.1 - TBD =
+* Security: Webhook handler now re-fetches invoice from API to verify status before completing orders
+* Security: Reject forged webhook payloads that claim paid status when API says unpaid
+* Tests: Add security tests for forged webhook scenarios and API verification
+
 = 1.0.0 - 2026-11-28 =
 * **Major security and compliance update for WordPress.org resubmission**
 * Added: External services disclosure section in readme

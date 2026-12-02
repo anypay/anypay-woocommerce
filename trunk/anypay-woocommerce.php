@@ -3,7 +3,7 @@
  * Plugin Name: Anypay for WooCommerce
  * Plugin URI: https://wordpress.org/plugins/anypay-woocommerce/
  * Description: Accept Bitcoin, Ethereum, and stablecoins (USDC, USDT) on your WooCommerce store via Anypay.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Anypay
  * Author URI: https://anypayx.com
  * Text Domain: anypay-woocommerce
@@ -31,7 +31,7 @@ if ( ! in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins',
 	return;
 }
 
-define( 'ANYPAY_WC_VERSION', '1.0.0' );
+define( 'ANYPAY_WC_VERSION', '1.0.1' );
 define( 'ANYPAY_WC_DB_VERSION', '1.0.0' );
 define( 'ANYPAY_WC_PLUGIN_FILE', __FILE__ );
 define( 'ANYPAY_WC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
@@ -152,17 +152,12 @@ function anypay_wc_init_gateway_class() {
 				wp_die( 'Invalid JSON', 'Bad Request', array( 'response' => 400 ) );
 			}
 
-			$safe_status = isset( $decoded->status ) ? sanitize_text_field( wp_unslash( $decoded->status ) ) : '';
-			$safe_uid    = isset( $decoded->uid ) ? sanitize_text_field( wp_unslash( $decoded->uid ) ) : '';
+			$safe_uid         = isset( $decoded->uid ) ? sanitize_text_field( wp_unslash( $decoded->uid ) ) : '';
+			$safe_external_id = isset( $decoded->external_id ) ? absint( $decoded->external_id ) : 0;
 
 			if ( strlen( $safe_uid ) > 255 ) {
 				$safe_uid = substr( $safe_uid, 0, 255 );
 			}
-
-			$safe_hash        = isset( $decoded->hash ) ? sanitize_text_field( wp_unslash( $decoded->hash ) ) : '';
-			$safe_output_hash = isset( $decoded->output_hash ) ? sanitize_text_field( wp_unslash( $decoded->output_hash ) ) : '';
-			$safe_amount_paid = isset( $decoded->invoice_amount_paid ) ? floatval( $decoded->invoice_amount_paid ) : 0;
-			$safe_external_id = isset( $decoded->external_id ) ? absint( $decoded->external_id ) : 0;
 
 			if ( ! $safe_external_id || ! $safe_uid ) {
 				status_header( 400 );
@@ -176,7 +171,28 @@ function anypay_wc_init_gateway_class() {
 				wp_die( 'Order not found', 'Not Found', array( 'response' => 404 ) );
 			}
 
-			if ( 'paid' === $safe_status && ! $order->is_paid() ) {
+			// Security: Re-fetch invoice from API to verify status.
+			// Do not trust the posted body - webhooks are unsigned.
+			// See client spec P9 (webhooks.verify).
+			$verified_invoice = $this->fetch_invoice_from_api( $safe_uid );
+
+			if ( ! $verified_invoice ) {
+				status_header( 502 );
+				wp_die( 'Failed to verify invoice with API', 'Bad Gateway', array( 'response' => 502 ) );
+			}
+
+			if ( $verified_invoice['uid'] !== $safe_uid ) {
+				status_header( 400 );
+				wp_die( 'Invoice UID mismatch', 'Bad Request', array( 'response' => 400 ) );
+			}
+
+			// Use verified status from API, not from webhook body.
+			$verified_status = $verified_invoice['status'];
+			$safe_hash       = isset( $decoded->hash ) ? sanitize_text_field( wp_unslash( $decoded->hash ) ) : '';
+			$safe_output_hash = isset( $decoded->output_hash ) ? sanitize_text_field( wp_unslash( $decoded->output_hash ) ) : '';
+			$safe_amount_paid = isset( $decoded->invoice_amount_paid ) ? floatval( $decoded->invoice_amount_paid ) : 0;
+
+			if ( 'paid' === $verified_status && ! $order->is_paid() ) {
 				$order->add_order_note(
 					sprintf(
 						/* translators: 1: Invoice UID, 2: Transaction hash */
@@ -188,10 +204,40 @@ function anypay_wc_init_gateway_class() {
 				$order->payment_complete( $safe_uid );
 			}
 
-			$this->update_invoice_record( $safe_uid, $safe_hash, $safe_status, $safe_amount_paid, $safe_output_hash );
+			$this->update_invoice_record( $safe_uid, $safe_hash, $verified_status, $safe_amount_paid, $safe_output_hash );
 
 			status_header( 200 );
 			wp_die( 'OK', 'OK', array( 'response' => 200 ) );
+		}
+
+		/**
+		 * Fetch invoice from Anypay API for verification.
+		 *
+		 * @param string $uid Invoice UID.
+		 * @return array|false Invoice data or false on failure.
+		 */
+		private function fetch_invoice_from_api( $uid ) {
+			$api_url = 'https://api.anypayx.com/api/v1/invoices/' . rawurlencode( $uid );
+
+			$response = wp_remote_get( $api_url );
+
+			if ( is_wp_error( $response ) ) {
+				return false;
+			}
+
+			$status_code = wp_remote_retrieve_response_code( $response );
+			if ( 200 !== $status_code ) {
+				return false;
+			}
+
+			$body = wp_remote_retrieve_body( $response );
+			$data = json_decode( $body, true );
+
+			if ( ! $data || ! isset( $data['uid'], $data['status'] ) ) {
+				return false;
+			}
+
+			return $data;
 		}
 
 		/**

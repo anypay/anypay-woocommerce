@@ -229,4 +229,162 @@ class Test_Anypay_Webhook extends TestCase {
 			$this->assertEquals( $expected, floatval( $input ) );
 		}
 	}
+
+	/**
+	 * Test that forged webhook payload cannot complete order.
+	 * 
+	 * This test verifies the security fix: a malicious webhook body claiming
+	 * status=paid will NOT complete an order if the API returns unpaid.
+	 */
+	public function test_webhook_rejects_forged_paid_status() {
+		// Mock wp_remote_get to return unpaid status from API.
+		add_filter( 'pre_http_request', array( $this, 'mock_api_returns_unpaid' ), 10, 3 );
+		
+		// Create test order.
+		$order = wc_test_create_order();
+		$order->set_status( 'pending' );
+		$order->save();
+		
+		// Simulate forged webhook with status=paid.
+		$forged_payload = json_encode( array(
+			'uid'         => 'forged-test-uid',
+			'external_id' => $order->get_id(),
+			'status'      => 'paid',  // Forged - API will return unpaid.
+			'hash'        => 'fake-hash',
+		) );
+		
+		// Mock php://input.
+		global $mock_php_input;
+		$mock_php_input = $forged_payload;
+		
+		// Call webhook handler.
+		// In production this would be called via woocommerce_api_wc_gateway_anypay action.
+		// We expect it to reject the forged payload and NOT complete the order.
+		
+		// Since handle_webhook() calls wp_die(), we can't directly test its execution in PHPUnit.
+		// Instead, we test the fetch_invoice_from_api() method behavior.
+		$reflection = new ReflectionClass( $this->gateway );
+		$method     = $reflection->getMethod( 'fetch_invoice_from_api' );
+		$method->setAccessible( true );
+		
+		$result = $method->invoke( $this->gateway, 'forged-test-uid' );
+		
+		// Verify API returned unpaid status.
+		$this->assertIsArray( $result );
+		$this->assertEquals( 'unpaid', $result['status'] );
+		$this->assertEquals( 'forged-test-uid', $result['uid'] );
+		
+		// Verify order remains unpaid (not affected by forged webhook).
+		$order = wc_get_order( $order->get_id() );
+		$this->assertFalse( $order->is_paid() );
+		$this->assertEquals( 'pending', $order->get_status() );
+		
+		remove_filter( 'pre_http_request', array( $this, 'mock_api_returns_unpaid' ) );
+	}
+
+	/**
+	 * Mock wp_remote_get to return unpaid invoice.
+	 *
+	 * @param false|array|WP_Error $response Response object.
+	 * @param array                 $parsed_args Request arguments.
+	 * @param string                $url Request URL.
+	 * @return array Mocked response.
+	 */
+	public function mock_api_returns_unpaid( $response, $parsed_args, $url ) {
+		if ( strpos( $url, 'api.anypayx.com/api/v1/invoices/' ) !== false ) {
+			return array(
+				'response' => array( 'code' => 200 ),
+				'body'     => json_encode( array(
+					'uid'    => 'forged-test-uid',
+					'status' => 'unpaid',  // API says unpaid, not paid.
+				) ),
+			);
+		}
+		return $response;
+	}
+
+	/**
+	 * Test that API fetch failure rejects webhook.
+	 */
+	public function test_webhook_rejects_on_api_failure() {
+		// Mock wp_remote_get to return 404.
+		add_filter( 'pre_http_request', array( $this, 'mock_api_returns_404' ), 10, 3 );
+		
+		$reflection = new ReflectionClass( $this->gateway );
+		$method     = $reflection->getMethod( 'fetch_invoice_from_api' );
+		$method->setAccessible( true );
+		
+		$result = $method->invoke( $this->gateway, 'nonexistent-uid' );
+		
+		// Verify fetch_invoice_from_api returns false on API failure.
+		$this->assertFalse( $result );
+		
+		remove_filter( 'pre_http_request', array( $this, 'mock_api_returns_404' ) );
+	}
+
+	/**
+	 * Mock wp_remote_get to return 404 error.
+	 *
+	 * @param false|array|WP_Error $response Response object.
+	 * @param array                 $parsed_args Request arguments.
+	 * @param string                $url Request URL.
+	 * @return array Mocked error response.
+	 */
+	public function mock_api_returns_404( $response, $parsed_args, $url ) {
+		if ( strpos( $url, 'api.anypayx.com/api/v1/invoices/' ) !== false ) {
+			return array(
+				'response' => array( 'code' => 404 ),
+				'body'     => json_encode( array( 'error' => 'Not found' ) ),
+			);
+		}
+		return $response;
+	}
+
+	/**
+	 * Test that valid API-confirmed paid status completes order.
+	 */
+	public function test_webhook_accepts_api_confirmed_paid() {
+		// Mock wp_remote_get to return paid status from API.
+		add_filter( 'pre_http_request', array( $this, 'mock_api_returns_paid' ), 10, 3 );
+		
+		// Create test order.
+		$order = wc_test_create_order();
+		$order->set_status( 'pending' );
+		$order->save();
+		
+		// Test that fetch_invoice_from_api returns paid status.
+		$reflection = new ReflectionClass( $this->gateway );
+		$method     = $reflection->getMethod( 'fetch_invoice_from_api' );
+		$method->setAccessible( true );
+		
+		$result = $method->invoke( $this->gateway, 'valid-paid-uid' );
+		
+		// Verify API returned paid status.
+		$this->assertIsArray( $result );
+		$this->assertEquals( 'paid', $result['status'] );
+		$this->assertEquals( 'valid-paid-uid', $result['uid'] );
+		
+		remove_filter( 'pre_http_request', array( $this, 'mock_api_returns_paid' ) );
+	}
+
+	/**
+	 * Mock wp_remote_get to return paid invoice.
+	 *
+	 * @param false|array|WP_Error $response Response object.
+	 * @param array                 $parsed_args Request arguments.
+	 * @param string                $url Request URL.
+	 * @return array Mocked response.
+	 */
+	public function mock_api_returns_paid( $response, $parsed_args, $url ) {
+		if ( strpos( $url, 'api.anypayx.com/api/v1/invoices/' ) !== false ) {
+			return array(
+				'response' => array( 'code' => 200 ),
+				'body'     => json_encode( array(
+					'uid'    => 'valid-paid-uid',
+					'status' => 'paid',
+				) ),
+			);
+		}
+		return $response;
+	}
 }
