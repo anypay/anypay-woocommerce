@@ -3,7 +3,7 @@
  * Plugin Name: Anypay for WooCommerce
  * Plugin URI: https://wordpress.org/plugins/anypay-woocommerce/
  * Description: Accept Bitcoin, Ethereum, and stablecoins (USDC, USDT) on your WooCommerce store via Anypay.
- * Version: 1.0.1
+ * Version: 1.0.0
  * Author: Anypay
  * Author URI: https://anypayx.com
  * Text Domain: anypay-woocommerce
@@ -31,7 +31,7 @@ if ( ! in_array( 'woocommerce/woocommerce.php', apply_filters( 'active_plugins',
 	return;
 }
 
-define( 'ANYPAY_WC_VERSION', '1.0.1' );
+define( 'ANYPAY_WC_VERSION', '1.0.0' );
 define( 'ANYPAY_WC_DB_VERSION', '1.0.0' );
 define( 'ANYPAY_WC_PLUGIN_FILE', __FILE__ );
 define( 'ANYPAY_WC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
@@ -142,55 +142,77 @@ function anypay_wc_init_gateway_class() {
 
 		/**
 		 * Handle webhook callback from Anypay.
+		 *
+		 * Anypay webhooks are unsigned, so the posted body is only used to
+		 * find the invoice and the order. The invoice status that decides
+		 * whether the order is paid comes from re-fetching the invoice from
+		 * the Anypay API (client spec P9, webhooks.verify).
 		 */
 		public function handle_webhook() {
 			$raw_post = file_get_contents( 'php://input' );
-			$decoded  = json_decode( $raw_post );
+			$result   = $this->process_webhook( json_decode( $raw_post ) );
 
-			if ( ! $decoded ) {
-				status_header( 400 );
-				wp_die( 'Invalid JSON', 'Bad Request', array( 'response' => 400 ) );
+			status_header( $result['code'] );
+			wp_die( esc_html( $result['message'] ), esc_html( $result['title'] ), array( 'response' => (int) $result['code'] ) );
+		}
+
+		/**
+		 * Process a decoded webhook body.
+		 *
+		 * Returns the HTTP response to send instead of exiting, so that the
+		 * verification logic can be tested without wp_die().
+		 *
+		 * @param mixed $decoded Decoded JSON webhook body.
+		 * @return array { code: int, title: string, message: string }
+		 */
+		public function process_webhook( $decoded ) {
+			if ( ! $decoded || ! is_object( $decoded ) ) {
+				return $this->webhook_response( 400, 'Invalid JSON' );
 			}
 
-			$safe_uid         = isset( $decoded->uid ) ? sanitize_text_field( wp_unslash( $decoded->uid ) ) : '';
-			$safe_external_id = isset( $decoded->external_id ) ? absint( $decoded->external_id ) : 0;
+			$safe_uid         = isset( $decoded->uid ) && is_scalar( $decoded->uid ) ? sanitize_text_field( wp_unslash( $decoded->uid ) ) : '';
+			$safe_external_id = isset( $decoded->external_id ) && is_scalar( $decoded->external_id ) ? absint( $decoded->external_id ) : 0;
 
 			if ( strlen( $safe_uid ) > 255 ) {
 				$safe_uid = substr( $safe_uid, 0, 255 );
 			}
 
-			if ( ! $safe_external_id || ! $safe_uid ) {
-				status_header( 400 );
-				wp_die( 'Missing required fields', 'Bad Request', array( 'response' => 400 ) );
+			if ( ! $safe_external_id || '' === $safe_uid ) {
+				return $this->webhook_response( 400, 'Missing required fields' );
 			}
 
 			$order = wc_get_order( $safe_external_id );
 
 			if ( ! $order ) {
-				status_header( 404 );
-				wp_die( 'Order not found', 'Not Found', array( 'response' => 404 ) );
+				return $this->webhook_response( 404, 'Order not found' );
 			}
 
-			// Security: Re-fetch invoice from API to verify status.
-			// Do not trust the posted body - webhooks are unsigned.
-			// See client spec P9 (webhooks.verify).
+			// The invoice must be the one this plugin created for this order,
+			// so a real paid invoice cannot be replayed against another order.
+			if ( ! $this->invoice_belongs_to_order( $safe_uid, $order->get_id() ) ) {
+				return $this->webhook_response( 400, 'Invoice does not match order' );
+			}
+
 			$verified_invoice = $this->fetch_invoice_from_api( $safe_uid );
 
 			if ( ! $verified_invoice ) {
-				status_header( 502 );
-				wp_die( 'Failed to verify invoice with API', 'Bad Gateway', array( 'response' => 502 ) );
+				return $this->webhook_response( 502, 'Failed to verify invoice with API' );
 			}
 
 			if ( $verified_invoice['uid'] !== $safe_uid ) {
-				status_header( 400 );
-				wp_die( 'Invoice UID mismatch', 'Bad Request', array( 'response' => 400 ) );
+				return $this->webhook_response( 400, 'Invoice UID mismatch' );
 			}
 
-			// Use verified status from API, not from webhook body.
-			$verified_status = $verified_invoice['status'];
-			$safe_hash       = isset( $decoded->hash ) ? sanitize_text_field( wp_unslash( $decoded->hash ) ) : '';
-			$safe_output_hash = isset( $decoded->output_hash ) ? sanitize_text_field( wp_unslash( $decoded->output_hash ) ) : '';
-			$safe_amount_paid = isset( $decoded->invoice_amount_paid ) ? floatval( $decoded->invoice_amount_paid ) : 0;
+			// Use the status from the API, never the status from the posted body.
+			$verified_status = sanitize_text_field( $verified_invoice['status'] );
+
+			if ( isset( $verified_invoice['hash'] ) && is_scalar( $verified_invoice['hash'] ) ) {
+				$safe_hash = sanitize_text_field( $verified_invoice['hash'] );
+			} else {
+				$safe_hash = isset( $decoded->hash ) && is_scalar( $decoded->hash ) ? sanitize_text_field( wp_unslash( $decoded->hash ) ) : '';
+			}
+			$safe_output_hash = isset( $decoded->output_hash ) && is_scalar( $decoded->output_hash ) ? sanitize_text_field( wp_unslash( $decoded->output_hash ) ) : '';
+			$safe_amount_paid = isset( $decoded->invoice_amount_paid ) && is_scalar( $decoded->invoice_amount_paid ) ? floatval( $decoded->invoice_amount_paid ) : 0;
 
 			if ( 'paid' === $verified_status && ! $order->is_paid() ) {
 				$order->add_order_note(
@@ -206,34 +228,89 @@ function anypay_wc_init_gateway_class() {
 
 			$this->update_invoice_record( $safe_uid, $safe_hash, $verified_status, $safe_amount_paid, $safe_output_hash );
 
-			status_header( 200 );
-			wp_die( 'OK', 'OK', array( 'response' => 200 ) );
+			return $this->webhook_response( 200, 'OK' );
 		}
 
 		/**
-		 * Fetch invoice from Anypay API for verification.
+		 * Build a webhook response array.
+		 *
+		 * @param int    $code HTTP status code.
+		 * @param string $message Response message.
+		 * @return array
+		 */
+		private function webhook_response( $code, $message ) {
+			$titles = array(
+				200 => 'OK',
+				400 => 'Bad Request',
+				404 => 'Not Found',
+				502 => 'Bad Gateway',
+			);
+
+			return array(
+				'code'    => $code,
+				'title'   => isset( $titles[ $code ] ) ? $titles[ $code ] : 'Error',
+				'message' => $message,
+			);
+		}
+
+		/**
+		 * Check that an invoice UID was recorded for an order by this plugin.
 		 *
 		 * @param string $uid Invoice UID.
-		 * @return array|false Invoice data or false on failure.
+		 * @param int    $order_id Order ID.
+		 * @return bool
+		 */
+		private function invoice_belongs_to_order( $uid, $order_id ) {
+			global $wpdb;
+
+			$invoices_table = $wpdb->prefix . 'woocommerce_anypay_invoices';
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table lookup on a webhook; must not be cached.
+			$found = $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT COUNT(*) FROM %i WHERE uid = %s AND order_id = %d',
+					$invoices_table,
+					$uid,
+					$order_id
+				)
+			);
+
+			return (int) $found > 0;
+		}
+
+		/**
+		 * Fetch an invoice from the public Anypay API for verification.
+		 *
+		 * The API answers `{ "invoice": { "uid": ..., "status": ... } }`; a flat
+		 * body with `uid` and `status` at the top level is also accepted.
+		 *
+		 * @param string $uid Invoice UID.
+		 * @return array|false Invoice data with at least `uid` and `status`, or false on failure.
 		 */
 		private function fetch_invoice_from_api( $uid ) {
 			$api_url = 'https://api.anypayx.com/api/v1/invoices/' . rawurlencode( $uid );
 
-			$response = wp_remote_get( $api_url );
+			$response = wp_remote_get( $api_url, array( 'timeout' => 15 ) );
 
 			if ( is_wp_error( $response ) ) {
 				return false;
 			}
 
-			$status_code = wp_remote_retrieve_response_code( $response );
-			if ( 200 !== $status_code ) {
+			if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
 				return false;
 			}
 
-			$body = wp_remote_retrieve_body( $response );
-			$data = json_decode( $body, true );
+			$data = json_decode( wp_remote_retrieve_body( $response ), true );
 
-			if ( ! $data || ! isset( $data['uid'], $data['status'] ) ) {
+			if ( ! is_array( $data ) ) {
+				return false;
+			}
+
+			if ( isset( $data['invoice'] ) && is_array( $data['invoice'] ) ) {
+				$data = $data['invoice'];
+			}
+
+			if ( ! isset( $data['uid'], $data['status'] ) || ! is_string( $data['uid'] ) || ! is_string( $data['status'] ) ) {
 				return false;
 			}
 
