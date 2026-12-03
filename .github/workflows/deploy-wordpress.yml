@@ -1,0 +1,60 @@
+name: Deploy to WordPress.org
+
+# Manual only. This workflow never runs on push, tag or schedule.
+# Submitting to WordPress.org needs Steven's explicit OK every time.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "deploy to wordpress.org" to confirm'
+        required: true
+        type: string
+      dry_run:
+        description: Show the SVN change set without committing
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-wordpress
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/master'
+    # Add required reviewers to this environment in Settings > Environments.
+    environment: wordpress-org
+    timeout-minutes: 20
+    steps:
+      - name: Check confirmation
+        if: inputs.confirm != 'deploy to wordpress.org'
+        run: |
+          echo 'Confirmation text did not match "deploy to wordpress.org". Aborting.'
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: trunk/package.json
+
+      - name: Build blocks
+        working-directory: trunk
+        run: npm ci && npm run build
+
+      - name: Install Subversion
+        run: sudo apt-get update && sudo apt-get install -y subversion
+
+      - name: Sync to WordPress.org SVN
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          WP_ORG_PLUGIN_NAME: ${{ vars.WP_ORG_PLUGIN_NAME || 'anypay-woocommerce' }}
+          WP_ORG_USERNAME: ${{ secrets.WP_ORG_USERNAME }}
+          WP_ORG_PASSWORD: ${{ secrets.WP_ORG_PASSWORD }}
+        run: bin/deploy-wordpress.sh

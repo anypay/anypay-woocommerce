@@ -125,4 +125,4 @@ All local checks that could be run have passed. The remaining CI checks will run
 - WooCommerce compatibility
 - Code quality
 
-The CircleCI auto-deploy has been disabled to prevent accidental deployment to WordPress.org.
+There is no automatic deployment to WordPress.org; the GitHub Actions deploy workflow is manual only.

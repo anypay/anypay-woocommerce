@@ -89,12 +89,12 @@ Before pushing, verify:
 
 ## WordPress.org Deployment
 
-**IMPORTANT**: The CircleCI config is currently **DISABLED** for auto-deployment to WordPress.org. Any merge to `master` will NOT automatically deploy to the plugin directory.
+**IMPORTANT**: Nothing deploys to WordPress.org automatically. A merge to `master` does NOT deploy to the plugin directory. Resubmitting needs Steven's explicit OK.
 
 To deploy to WordPress.org after this PR is merged:
 
 1. Verify the plugin works in a production-like environment
-2. Manually run the SVN deployment using the script: `.circleci/deploy-wordpress.sh`
+2. Run the manual **Deploy to WordPress.org** GitHub Actions workflow (`.github/workflows/deploy-wordpress.yml`) from `master`: type the confirmation text, run once with dry run on to review the SVN change set, then again with dry run off. It calls `bin/deploy-wordpress.sh`.
 3. Or manually check out the WordPress.org SVN repo and commit:
 
 ```bash
