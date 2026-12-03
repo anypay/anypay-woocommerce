@@ -440,34 +440,34 @@ function anypay_wc_init_gateway_class() {
 		 */
 		public function init_form_fields() {
 			$this->form_fields = array(
-				'enabled'     => array(
+				'enabled'      => array(
 					'title'   => __( 'Enable/Disable', 'anypay-woocommerce' ),
 					'type'    => 'checkbox',
 					'label'   => __( 'Enable Anypay payment gateway', 'anypay-woocommerce' ),
 					'default' => 'no',
 				),
-				'title'       => array(
+				'title'        => array(
 					'title'       => __( 'Title', 'anypay-woocommerce' ),
 					'type'        => 'text',
 					'description' => __( 'Payment method title shown to customers at checkout.', 'anypay-woocommerce' ),
 					'default'     => __( 'Cryptocurrency (Anypay)', 'anypay-woocommerce' ),
 					'desc_tip'    => true,
 				),
-				'description' => array(
+				'description'  => array(
 					'title'       => __( 'Description', 'anypay-woocommerce' ),
 					'type'        => 'textarea',
 					'description' => __( 'Payment method description shown to customers at checkout.', 'anypay-woocommerce' ),
 					'default'     => __( 'Pay with Bitcoin, Ethereum, or stablecoins (USDC, USDT)', 'anypay-woocommerce' ),
 					'desc_tip'    => true,
 				),
-				'api_key'     => array(
+				'api_key'      => array(
 					'title'       => __( 'Anypay API Key', 'anypay-woocommerce' ),
 					'type'        => 'password',
 					/* translators: 1: Registration URL */
 					'description' => sprintf( __( 'Get your API key from your Anypay account. No account? <a target="_blank" href="%s">Register for free</a>', 'anypay-woocommerce' ), 'https://anypayx.com/auth/register/' ),
 					'default'     => '',
 				),
-				'api_url'     => array(
+				'api_url'      => array(
 					'title'       => __( 'Anypay API URL', 'anypay-woocommerce' ),
 					'type'        => 'text',
 					'description' => __( 'Leave as is unless you run your own Anypay server (for example a local test server).', 'anypay-woocommerce' ),
