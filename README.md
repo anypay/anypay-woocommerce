@@ -142,7 +142,7 @@ This plugin is production-ready, but there are high-leverage improvements that c
 
 4. **Multi-currency pricing display** — Add a shortcode or WooCommerce filter hook to show real-time crypto/stablecoin prices alongside fiat prices on product pages, pulling from the [Anypay Prices API](https://www.anypayx.com/prices) so customers see "Pay $50 USD or 0.00084 BTC".
 
-5. **Automated testing & CI** — The `.circleci/` folder exists but no test suite is present. Add PHPUnit tests for invoice creation, webhook processing, and WooCommerce order state transitions, then wire them into CircleCI to catch regressions before WordPress.org releases.
+5. **Automated testing & CI** — GitHub Actions runs PHP lint, PHPCS, Plugin Check, PHPUnit and Jest on every PR. Extend PHPUnit coverage for invoice creation, webhook processing, and WooCommerce order state transitions to catch regressions before WordPress.org releases.
 
 6. **Localization / i18n** — The plugin uses hardcoded English strings. Wrap all user-facing text in `__()` and `_e()` calls, generate a `.pot` translation template, and register the plugin on [translate.wordpress.org](https://translate.wordpress.org) so international merchants can contribute translations.
 
