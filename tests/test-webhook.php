@@ -592,6 +592,76 @@ class Test_Anypay_Webhook extends TestCase {
 	}
 
 	/**
+	 * Build a valid X-Anypay-Signature header.
+	 *
+	 * @param string $secret Webhook secret.
+	 * @param string $body Raw body.
+	 * @param int    $timestamp Unix time.
+	 * @return string
+	 */
+	private function signature_header( $secret, $body, $timestamp ) {
+		return 't=' . $timestamp . ',v1=' . hash_hmac( 'sha256', $timestamp . '.' . $body, $secret );
+	}
+
+	/**
+	 * With no webhook secret saved, signatures are not checked.
+	 */
+	public function test_signature_not_required_without_a_secret() {
+		$this->gateway->update_option( 'webhook_secret', '' );
+		$this->gateway->init_settings();
+
+		$this->assertTrue( $this->gateway->verify_signature( '{"a":1}', '' ) );
+	}
+
+	/**
+	 * With a secret saved, only a fresh, correct signature passes.
+	 */
+	public function test_signature_checked_when_a_secret_is_set() {
+		$body = '{"topic":"payment.confirmed"}';
+		$now  = time();
+		$this->gateway->update_option( 'webhook_secret', 'unit-test-secret' );
+		$this->gateway->init_settings();
+
+		try {
+			$this->assertTrue( $this->gateway->verify_signature( $body, $this->signature_header( 'unit-test-secret', $body, $now ) ) );
+			$this->assertFalse( $this->gateway->verify_signature( $body . ' ', $this->signature_header( 'unit-test-secret', $body, $now ) ) );
+			$this->assertFalse( $this->gateway->verify_signature( $body, $this->signature_header( 'wrong-secret', $body, $now ) ) );
+			$this->assertFalse( $this->gateway->verify_signature( $body, $this->signature_header( 'unit-test-secret', $body, $now - 3600 ) ) );
+			$this->assertFalse( $this->gateway->verify_signature( $body, '' ) );
+			$this->assertFalse( $this->gateway->verify_signature( $body, 'garbage' ) );
+		} finally {
+			$this->gateway->update_option( 'webhook_secret', '' );
+		}
+	}
+
+	/**
+	 * A stale DB version triggers the table install, and the table accepts records afterwards.
+	 */
+	public function test_invoice_table_is_installed_lazily() {
+		global $wpdb;
+
+		delete_option( 'anypay_wc_db_version' );
+
+		anypay_wc_maybe_install();
+
+		$this->assertSame( ANYPAY_WC_DB_VERSION, get_option( 'anypay_wc_db_version' ) );
+
+		$inserted = $wpdb->insert(
+			$wpdb->prefix . 'woocommerce_anypay_invoices',
+			array(
+				'order_id'     => 1,
+				'uid'          => 'lazy-table-uid',
+				'account_id'   => 1,
+				'amount'       => 1.00,
+				'currency'     => 'USD',
+				'status'       => 'unpaid',
+				'denomination' => 'USD',
+			)
+		);
+		$this->assertSame( 1, $inserted );
+	}
+
+	/**
 	 * Read an invoice record's stored status.
 	 *
 	 * @param string $uid Invoice UID.
