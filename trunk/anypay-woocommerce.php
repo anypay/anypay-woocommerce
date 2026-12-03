@@ -170,11 +170,15 @@ function anypay_wc_init_gateway_class() {
 				return $this->webhook_response( 400, 'Invalid JSON' );
 			}
 
-			$safe_uid         = isset( $decoded->uid ) && is_scalar( $decoded->uid ) ? sanitize_text_field( wp_unslash( $decoded->uid ) ) : '';
-			$safe_external_id = isset( $decoded->external_id ) && is_scalar( $decoded->external_id ) ? absint( $decoded->external_id ) : 0;
+			list( $safe_uid, $safe_external_id ) = $this->extract_webhook_identifiers( $decoded );
 
 			if ( strlen( $safe_uid ) > 255 ) {
 				$safe_uid = substr( $safe_uid, 0, 255 );
+			}
+
+			// Typed events ({topic, payload}) carry no external_id: use the order recorded for the invoice.
+			if ( '' !== $safe_uid && ! $safe_external_id ) {
+				$safe_external_id = $this->get_order_id_for_invoice( $safe_uid );
 			}
 
 			if ( ! $safe_external_id || '' === $safe_uid ) {
@@ -206,10 +210,15 @@ function anypay_wc_init_gateway_class() {
 			// Use the status from the API, never the status from the posted body.
 			$verified_status = sanitize_text_field( $verified_invoice['status'] );
 
-			if ( isset( $verified_invoice['hash'] ) && is_scalar( $verified_invoice['hash'] ) ) {
-				$safe_hash = sanitize_text_field( $verified_invoice['hash'] );
-			} else {
-				$safe_hash = isset( $decoded->hash ) && is_scalar( $decoded->hash ) ? sanitize_text_field( wp_unslash( $decoded->hash ) ) : '';
+			$safe_hash = '';
+			foreach ( array( 'txid', 'hash' ) as $tx_field ) {
+				if ( isset( $verified_invoice[ $tx_field ] ) && is_scalar( $verified_invoice[ $tx_field ] ) && '' !== (string) $verified_invoice[ $tx_field ] ) {
+					$safe_hash = sanitize_text_field( $verified_invoice[ $tx_field ] );
+					break;
+				}
+			}
+			if ( '' === $safe_hash ) {
+				$safe_hash = $this->webhook_transaction_id( $decoded );
 			}
 			$safe_output_hash = isset( $decoded->output_hash ) && is_scalar( $decoded->output_hash ) ? sanitize_text_field( wp_unslash( $decoded->output_hash ) ) : '';
 			$safe_amount_paid = isset( $decoded->invoice_amount_paid ) && is_scalar( $decoded->invoice_amount_paid ) ? floatval( $decoded->invoice_amount_paid ) : 0;
@@ -229,6 +238,115 @@ function anypay_wc_init_gateway_class() {
 			$this->update_invoice_record( $safe_uid, $safe_hash, $verified_status, $safe_amount_paid, $safe_output_hash );
 
 			return $this->webhook_response( 200, 'OK' );
+		}
+
+		/**
+		 * Read the invoice UID and order ID from a webhook body.
+		 *
+		 * Two shapes are sent today: a flat invoice row (`uid`, `external_id`, `hash`)
+		 * and a typed event (`{ topic, payload: { invoice: { uid }, payment: { txid } } }`).
+		 * Neither is signed, so the values are only used to find the invoice and the order.
+		 *
+		 * @param object $decoded Decoded JSON webhook body.
+		 * @return array { 0: string uid, 1: int external_id }
+		 */
+		private function extract_webhook_identifiers( $decoded ) {
+			$uid         = '';
+			$external_id = 0;
+
+			if ( isset( $decoded->payload ) && is_object( $decoded->payload ) && isset( $decoded->payload->invoice ) && is_object( $decoded->payload->invoice ) ) {
+				$invoice = $decoded->payload->invoice;
+				if ( isset( $invoice->uid ) && is_scalar( $invoice->uid ) ) {
+					$uid = sanitize_text_field( wp_unslash( $invoice->uid ) );
+				}
+				if ( isset( $invoice->external_id ) && is_scalar( $invoice->external_id ) ) {
+					$external_id = absint( $invoice->external_id );
+				}
+			} else {
+				if ( isset( $decoded->uid ) && is_scalar( $decoded->uid ) ) {
+					$uid = sanitize_text_field( wp_unslash( $decoded->uid ) );
+				}
+				if ( isset( $decoded->external_id ) && is_scalar( $decoded->external_id ) ) {
+					$external_id = absint( $decoded->external_id );
+				}
+			}
+
+			return array( $uid, $external_id );
+		}
+
+		/**
+		 * Read the transaction ID from a webhook body (flat `hash` or typed `payload.payment.txid`).
+		 *
+		 * @param object $decoded Decoded JSON webhook body.
+		 * @return string
+		 */
+		private function webhook_transaction_id( $decoded ) {
+			if ( isset( $decoded->payload->payment->txid ) && is_scalar( $decoded->payload->payment->txid ) ) {
+				return sanitize_text_field( wp_unslash( $decoded->payload->payment->txid ) );
+			}
+
+			if ( isset( $decoded->hash ) && is_scalar( $decoded->hash ) ) {
+				return sanitize_text_field( wp_unslash( $decoded->hash ) );
+			}
+
+			return '';
+		}
+
+		/**
+		 * Look up the order recorded for an invoice UID.
+		 *
+		 * @param string $uid Invoice UID.
+		 * @return int Order ID, or 0 when this plugin did not create the invoice.
+		 */
+		private function get_order_id_for_invoice( $uid ) {
+			global $wpdb;
+
+			$invoices_table = $wpdb->prefix . 'woocommerce_anypay_invoices';
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table lookup on a webhook; must not be cached.
+			return (int) $wpdb->get_var(
+				$wpdb->prepare(
+					'SELECT order_id FROM %i WHERE uid = %s LIMIT 1',
+					$invoices_table,
+					$uid
+				)
+			);
+		}
+
+		/**
+		 * Base URL of the Anypay API (no trailing slash).
+		 *
+		 * Defaults to production. Change it in the gateway settings to point at your own
+		 * Anypay server, for example a local one used for testing.
+		 *
+		 * @return string
+		 */
+		private function get_api_base_url() {
+			$url = trim( (string) $this->get_option( 'api_url', 'https://api.anypayx.com' ) );
+			if ( '' === $url ) {
+				$url = 'https://api.anypayx.com';
+			}
+
+			/**
+			 * Filters the Anypay API base URL.
+			 *
+			 * @param string $url API base URL.
+			 */
+			return untrailingslashit( esc_url_raw( apply_filters( 'anypay_wc_api_url', $url ) ) );
+		}
+
+		/**
+		 * Base URL of the hosted checkout page (no trailing slash).
+		 *
+		 * @return string
+		 */
+		private function get_checkout_base_url() {
+			$url = trim( (string) $this->get_option( 'checkout_url', 'https://anypayx.com' ) );
+			if ( '' === $url ) {
+				$url = 'https://anypayx.com';
+			}
+
+			return untrailingslashit( esc_url_raw( $url ) );
 		}
 
 		/**
@@ -288,7 +406,7 @@ function anypay_wc_init_gateway_class() {
 		 * @return array|false Invoice data with at least `uid` and `status`, or false on failure.
 		 */
 		private function fetch_invoice_from_api( $uid ) {
-			$api_url = 'https://api.anypayx.com/api/v1/invoices/' . rawurlencode( $uid );
+			$api_url = $this->get_api_base_url() . '/api/v1/invoices/' . rawurlencode( $uid );
 
 			$response = wp_remote_get( $api_url, array( 'timeout' => 15 ) );
 
@@ -349,6 +467,20 @@ function anypay_wc_init_gateway_class() {
 					'description' => sprintf( __( 'Get your API key from your Anypay account. No account? <a target="_blank" href="%s">Register for free</a>', 'anypay-woocommerce' ), 'https://anypayx.com/auth/register/' ),
 					'default'     => '',
 				),
+				'api_url'     => array(
+					'title'       => __( 'Anypay API URL', 'anypay-woocommerce' ),
+					'type'        => 'text',
+					'description' => __( 'Leave as is unless you run your own Anypay server (for example a local test server).', 'anypay-woocommerce' ),
+					'default'     => 'https://api.anypayx.com',
+					'desc_tip'    => true,
+				),
+				'checkout_url' => array(
+					'title'       => __( 'Anypay checkout URL', 'anypay-woocommerce' ),
+					'type'        => 'text',
+					'description' => __( 'Where customers are sent to pay. Leave as is unless you host your own checkout page.', 'anypay-woocommerce' ),
+					'default'     => 'https://anypayx.com',
+					'desc_tip'    => true,
+				),
 			);
 		}
 
@@ -394,7 +526,7 @@ function anypay_wc_init_gateway_class() {
 				'timeout' => 30,
 			);
 
-			$url    = 'https://api.anypayx.com/invoices';
+			$url    = $this->get_api_base_url() . '/invoices';
 			$result = wp_remote_post( $url, $args );
 
 			if ( is_wp_error( $result ) ) {
@@ -445,7 +577,7 @@ function anypay_wc_init_gateway_class() {
 
 			return array(
 				'result'   => 'success',
-				'redirect' => 'https://anypayx.com/i/' . rawurlencode( $safe_uid ),
+				'redirect' => $this->get_checkout_base_url() . '/i/' . rawurlencode( $safe_uid ),
 			);
 		}
 

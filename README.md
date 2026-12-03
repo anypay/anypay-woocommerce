@@ -59,7 +59,7 @@ The payment flow has four stages:
 
 3. **Crypto Payment** — The customer is redirected to `https://anypayx.com/i/{uid}`, where the Anypay Checkout UI presents payment options across all supported chains. The customer scans a QR code or clicks a wallet link, signs the transaction, and broadcasts it on-chain.
 
-4. **Order Complete** — When the transaction is confirmed, Anypay's webhook system sends a signed `POST` to your site's callback URL with the invoice status (`paid`), transaction hash, amount paid, and order ID. The plugin verifies the payload, calls `$order->payment_complete($invoice_uid)`, and WooCommerce marks the order as complete.
+4. **Order Complete** — When the transaction is confirmed, Anypay's webhook system sends a `POST` to your site's callback URL. Anypay webhooks are **not signed**, so the plugin only uses the body to find the invoice and the order, then re-fetches the invoice from the Anypay API and trusts that status. Both webhook formats the server sends are accepted: the flat invoice row (`uid`, `external_id`) and the typed event (`{ topic, payload: { invoice: { uid }, payment: { txid } } }`). On a paid invoice the plugin calls `$order->payment_complete($invoice_uid)`, and WooCommerce marks the order as complete.
 
 **Data stored:** The plugin creates a local `wp_woocommerce_anypay_invoices` table to track invoice UID, status, payment hash, amount paid, and denomination for reconciliation and admin reporting.
 
