@@ -263,7 +263,7 @@ class Test_Anypay_Webhook extends TestCase {
 	 * @return false|array|WP_Error
 	 */
 	public function mock_invoice_api( $response, $parsed_args, $url ) {
-		if ( false !== strpos( $url, 'api.anypayx.com/api/v1/invoices/' ) ) {
+		if ( false !== strpos( $url, '/api/v1/invoices/' ) ) {
 			$this->requested_urls[] = $url;
 			return $this->mock_api_response;
 		}
@@ -504,6 +504,91 @@ class Test_Anypay_Webhook extends TestCase {
 		$this->assertSame( 400, $this->gateway->process_webhook( json_decode( '{"status":"paid"}' ) )['code'] );
 		$this->assertSame( 404, $this->gateway->process_webhook( $this->webhook_body( 'x', 999999 ) )['code'] );
 		$this->assertCount( 0, $this->requested_urls );
+	}
+
+	/**
+	 * Build a decoded typed webhook body: { topic, payload: { invoice, payment, confirmation } }.
+	 *
+	 * @param string $uid Invoice UID.
+	 * @return object
+	 */
+	private function typed_webhook_body( $uid ) {
+		return json_decode(
+			wp_json_encode(
+				array(
+					'topic'   => 'payment.confirmed',
+					'payload' => array(
+						'invoice'      => array(
+							'uid'    => $uid,
+							'status' => 'paid',
+						),
+						'payment'      => array(
+							'chain'    => 'BTC',
+							'currency' => 'BTC',
+							'txid'     => 'typed-txid',
+							'status'   => 'confirmed',
+						),
+						'confirmation' => array(
+							'hash'   => 'block-hash',
+							'height' => 105,
+						),
+					),
+				)
+			)
+		);
+	}
+
+	/**
+	 * The typed event the server posts has no external_id: the order comes from the invoice record.
+	 */
+	public function test_typed_event_completes_order_found_by_invoice_uid() {
+		$order = $this->create_order_with_invoice( 'typed-uid' );
+		$this->mock_api(
+			200,
+			array(
+				'invoice' => array(
+					'uid'    => 'typed-uid',
+					'status' => 'paid',
+				),
+			)
+		);
+
+		$result = $this->gateway->process_webhook( $this->typed_webhook_body( 'typed-uid' ) );
+
+		$this->assertSame( 200, $result['code'] );
+		$this->assertCount( 1, $this->requested_urls );
+		$this->assertTrue( wc_get_order( $order->get_id() )->is_paid() );
+		$this->assertSame( 'paid', $this->invoice_status( 'typed-uid' ) );
+	}
+
+	/**
+	 * A typed event for an invoice this plugin did not create is rejected before any re-fetch.
+	 */
+	public function test_typed_event_for_unknown_invoice_is_rejected() {
+		$this->mock_api( 200, array( 'invoice' => array( 'uid' => 'nope', 'status' => 'paid' ) ) );
+
+		$result = $this->gateway->process_webhook( $this->typed_webhook_body( 'nope' ) );
+
+		$this->assertSame( 400, $result['code'] );
+		$this->assertCount( 0, $this->requested_urls );
+	}
+
+	/**
+	 * The API base URL is configurable (for example a local test server).
+	 */
+	public function test_api_url_setting_is_used_for_the_refetch() {
+		$order = $this->create_order_with_invoice( 'custom-api-uid' );
+		$this->mock_api( 200, array( 'invoice' => array( 'uid' => 'custom-api-uid', 'status' => 'unpaid' ) ) );
+		$this->gateway->update_option( 'api_url', 'http://localhost:5200/' );
+		$this->gateway->init_settings();
+
+		try {
+			$this->gateway->process_webhook( $this->webhook_body( 'custom-api-uid', $order->get_id() ) );
+		} finally {
+			$this->gateway->update_option( 'api_url', 'https://api.anypayx.com' );
+		}
+
+		$this->assertSame( 'http://localhost:5200/api/v1/invoices/custom-api-uid', $this->requested_urls[0] );
 	}
 
 	/**
