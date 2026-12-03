@@ -150,7 +150,16 @@ function anypay_wc_init_gateway_class() {
 		 */
 		public function handle_webhook() {
 			$raw_post = file_get_contents( 'php://input' );
-			$result   = $this->process_webhook( json_decode( $raw_post ) );
+
+			// Optional: when a webhook secret is configured, the body must carry a valid X-Anypay-Signature.
+			$signature = isset( $_SERVER['HTTP_X_ANYPAY_SIGNATURE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_ANYPAY_SIGNATURE'] ) ) : '';
+			if ( ! $this->verify_signature( $raw_post, $signature ) ) {
+				$result = $this->webhook_response( 401, 'Invalid signature' );
+				status_header( $result['code'] );
+				wp_die( esc_html( $result['message'] ), esc_html( $result['title'] ), array( 'response' => (int) $result['code'] ) );
+			}
+
+			$result = $this->process_webhook( json_decode( $raw_post ) );
 
 			status_header( $result['code'] );
 			wp_die( esc_html( $result['message'] ), esc_html( $result['title'] ), array( 'response' => (int) $result['code'] ) );
@@ -221,7 +230,14 @@ function anypay_wc_init_gateway_class() {
 				$safe_hash = $this->webhook_transaction_id( $decoded );
 			}
 			$safe_output_hash = isset( $decoded->output_hash ) && is_scalar( $decoded->output_hash ) ? sanitize_text_field( wp_unslash( $decoded->output_hash ) ) : '';
-			$safe_amount_paid = isset( $decoded->invoice_amount_paid ) && is_scalar( $decoded->invoice_amount_paid ) ? floatval( $decoded->invoice_amount_paid ) : 0;
+			$safe_amount_paid = 0;
+			if ( isset( $verified_invoice['amount_paid'] ) && is_scalar( $verified_invoice['amount_paid'] ) ) {
+				$safe_amount_paid = floatval( $verified_invoice['amount_paid'] );
+			} elseif ( isset( $decoded->invoice_amount_paid ) && is_scalar( $decoded->invoice_amount_paid ) ) {
+				$safe_amount_paid = floatval( $decoded->invoice_amount_paid );
+			} elseif ( isset( $decoded->payload->invoice->amount_paid ) && is_scalar( $decoded->payload->invoice->amount_paid ) ) {
+				$safe_amount_paid = floatval( $decoded->payload->invoice->amount_paid );
+			}
 
 			if ( 'paid' === $verified_status && ! $order->is_paid() ) {
 				$order->add_order_note(
@@ -350,6 +366,52 @@ function anypay_wc_init_gateway_class() {
 		}
 
 		/**
+		 * Verify the X-Anypay-Signature header against the raw webhook body.
+		 *
+		 * Header format: `t=<unix seconds>,v1=<hex hmac-sha256 of "<t>.<body>">`. Signing is optional on the
+		 * server: with no webhook secret saved in the settings this returns true and the plugin relies on the
+		 * invoice re-fetch alone. With a secret saved, an unsigned or badly signed request is rejected.
+		 *
+		 * @param string $raw_body  Raw request body.
+		 * @param string $header    Value of the X-Anypay-Signature header ('' when absent).
+		 * @param int    $tolerance Allowed clock difference in seconds.
+		 * @return bool
+		 */
+		public function verify_signature( $raw_body, $header, $tolerance = 300 ) {
+			$secret = trim( (string) $this->get_option( 'webhook_secret', '' ) );
+
+			if ( '' === $secret ) {
+				return true;
+			}
+
+			$timestamp = null;
+			$given     = null;
+			foreach ( explode( ',', (string) $header ) as $part ) {
+				$pair = explode( '=', trim( $part ), 2 );
+				if ( 2 !== count( $pair ) ) {
+					continue;
+				}
+				if ( 't' === $pair[0] ) {
+					$timestamp = $pair[1];
+				} elseif ( 'v1' === $pair[0] ) {
+					$given = $pair[1];
+				}
+			}
+
+			if ( null === $timestamp || null === $given || ! ctype_digit( $timestamp ) ) {
+				return false;
+			}
+
+			if ( abs( time() - (int) $timestamp ) > $tolerance ) {
+				return false;
+			}
+
+			$expected = hash_hmac( 'sha256', $timestamp . '.' . $raw_body, $secret );
+
+			return hash_equals( $expected, strtolower( $given ) );
+		}
+
+		/**
 		 * Build a webhook response array.
 		 *
 		 * @param int    $code HTTP status code.
@@ -360,6 +422,7 @@ function anypay_wc_init_gateway_class() {
 			$titles = array(
 				200 => 'OK',
 				400 => 'Bad Request',
+				401 => 'Unauthorized',
 				404 => 'Not Found',
 				502 => 'Bad Gateway',
 			);
@@ -440,41 +503,48 @@ function anypay_wc_init_gateway_class() {
 		 */
 		public function init_form_fields() {
 			$this->form_fields = array(
-				'enabled'      => array(
+				'enabled'        => array(
 					'title'   => __( 'Enable/Disable', 'anypay-woocommerce' ),
 					'type'    => 'checkbox',
 					'label'   => __( 'Enable Anypay payment gateway', 'anypay-woocommerce' ),
 					'default' => 'no',
 				),
-				'title'        => array(
+				'title'          => array(
 					'title'       => __( 'Title', 'anypay-woocommerce' ),
 					'type'        => 'text',
 					'description' => __( 'Payment method title shown to customers at checkout.', 'anypay-woocommerce' ),
 					'default'     => __( 'Cryptocurrency (Anypay)', 'anypay-woocommerce' ),
 					'desc_tip'    => true,
 				),
-				'description'  => array(
+				'description'    => array(
 					'title'       => __( 'Description', 'anypay-woocommerce' ),
 					'type'        => 'textarea',
 					'description' => __( 'Payment method description shown to customers at checkout.', 'anypay-woocommerce' ),
 					'default'     => __( 'Pay with Bitcoin, Ethereum, or stablecoins (USDC, USDT)', 'anypay-woocommerce' ),
 					'desc_tip'    => true,
 				),
-				'api_key'      => array(
+				'api_key'        => array(
 					'title'       => __( 'Anypay API Key', 'anypay-woocommerce' ),
 					'type'        => 'password',
 					/* translators: 1: Registration URL */
 					'description' => sprintf( __( 'Get your API key from your Anypay account. No account? <a target="_blank" href="%s">Register for free</a>', 'anypay-woocommerce' ), 'https://anypayx.com/auth/register/' ),
 					'default'     => '',
 				),
-				'api_url'      => array(
+				'webhook_secret' => array(
+					'title'       => __( 'Webhook secret', 'anypay-woocommerce' ),
+					'type'        => 'password',
+					'description' => __( 'Optional. Your account webhook secret (GET /webhook_secret on your Anypay server). When set, webhooks without a valid X-Anypay-Signature are rejected. Leave empty if your server does not sign webhooks.', 'anypay-woocommerce' ),
+					'default'     => '',
+					'desc_tip'    => true,
+				),
+				'api_url'        => array(
 					'title'       => __( 'Anypay API URL', 'anypay-woocommerce' ),
 					'type'        => 'text',
 					'description' => __( 'Leave as is unless you run your own Anypay server (for example a local test server).', 'anypay-woocommerce' ),
 					'default'     => 'https://api.anypayx.com',
 					'desc_tip'    => true,
 				),
-				'checkout_url' => array(
+				'checkout_url'   => array(
 					'title'       => __( 'Anypay checkout URL', 'anypay-woocommerce' ),
 					'type'        => 'text',
 					'description' => __( 'Where customers are sent to pay. Leave as is unless you host your own checkout page.', 'anypay-woocommerce' ),
@@ -661,6 +731,21 @@ function anypay_wc_init_gateway_class() {
 	}
 }
 add_action( 'plugins_loaded', 'anypay_wc_init_gateway_class' );
+
+/**
+ * Create the invoice table when it is missing.
+ *
+ * The activation hook only runs when the plugin is activated with WooCommerce already active, so a store that
+ * activates Anypay first (or updates from an older version) would otherwise have no table and silently lose
+ * invoice records. dbDelta() is idempotent, so running it when the stored DB version is stale is safe.
+ */
+function anypay_wc_maybe_install() {
+	if ( get_option( 'anypay_wc_db_version' ) !== ANYPAY_WC_DB_VERSION ) {
+		anypay_wc_install();
+		update_option( 'anypay_wc_db_version', ANYPAY_WC_DB_VERSION );
+	}
+}
+add_action( 'plugins_loaded', 'anypay_wc_maybe_install', 20 );
 
 /**
  * Register WooCommerce Blocks integration.
