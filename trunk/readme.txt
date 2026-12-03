@@ -148,6 +148,9 @@ For plugin support, use the [WordPress.org support forum](https://wordpress.org/
 
 == Changelog ==
 
+= Unreleased =
+* Security: The webhook handler re-fetches the invoice from the Anypay API and completes the order only when the API confirms it is paid for that order.
+
 = 1.0.0 - 2026-11-28 =
 * **Major security and compliance update for WordPress.org resubmission**
 * Added: External services disclosure section in readme
